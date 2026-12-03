@@ -78,7 +78,7 @@ def cmd_pair(args):
         try:
             with Image.open(p) as im:
                 im.load()
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             problems.append(f"{p.name} does not decode: {e}")
 
     plan = []
@@ -169,7 +169,7 @@ def components(mask):
     out = []
     ys, xs = np.nonzero(dil)
     n = 0
-    for y0, x0 in zip(ys, xs):
+    for y0, x0 in zip(ys, xs, strict=True):
         if labels[y0, x0]:
             continue
         n += 1
