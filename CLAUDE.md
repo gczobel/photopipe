@@ -38,6 +38,14 @@ needs sudo (installing `exiftool` and the like). Stop and ask for these.
 `python3 -I photopipe.py <command> <folder>`. Raw scans are only ever renamed by
 `pair --apply`, never rewritten or deleted.
 
+## Infrastructure: reuse before building
+
+For this repo's CI, dependency and CVE scanning, linting, repo hardening and agent
+guidance, first look for a maintained template, official docs or a recent article,
+and adapt it. Do not hand-roll. Read remote template code before running it, pin
+versions, and say in the commit what was borrowed and from where. Current base:
+`trailofbits/cookiecutter-python`.
+
 ## Agent skills
 
 ### Issue tracker
