@@ -14,6 +14,8 @@ dev = [{ include-group = "test" }, { include-group = "lint" }]
 [tool.uv]
 # A single script run as `python3 -I photopipe.py`, not an installable package.
 package = false
+# Supply-chain guard: ignore releases younger than a week.
+exclude-newer = "7 days"
 
 [tool.pytest.ini_options]
 testpaths = ["test"]
