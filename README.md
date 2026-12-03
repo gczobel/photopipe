@@ -5,10 +5,16 @@ sheet-fed scanner. It turns a batch of scans into front and back pairs, finds th
 backs that have writing, and leaves the rest of the work (reading the notes,
 color, dates, import into a photo library) to later steps.
 
-Status: early. Two commands work, the others are planned. See `PROJECT.md`.
+Status: early. Three commands work, the others are planned. See `PROJECT.md`.
 
 ## What it does today
 
+- `photopipe.py scan <new-box-folder> [--device NAME] [--apply]` runs `scanimage`
+  on a loaded feeder: duplex, 600 dpi, color, auto-detected size, double-feed
+  detection on, no blank-page skipping. It is a dry run until `--apply`, refuses a
+  folder that already has scans, and takes the scanner from `--device` or the
+  `PHOTOPIPE_SCANNER` environment variable (see `scanimage -L`). It needs
+  `scanimage` (the SANE tools).
 - `photopipe.py pair <folder> [--apply]` renames `page_NNNN.jpg` from a duplex
   batch into `NNNN_front.jpg` and `NNNN_back.jpg` and writes `manifest.csv`. It
   decides which side is the photo by brightness, so it does not depend on the order
