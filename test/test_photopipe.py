@@ -128,3 +128,99 @@ def test_commands_are_registered(cmd):
     with pytest.raises(SystemExit) as e:
         photopipe.main([cmd, "--help"])
     assert e.value.code == 0
+
+
+# ---------------------------------------------------------------- scan
+
+class FakeRun:
+    """Stands in for subprocess.run: records the command, writes fake pages."""
+
+    def __init__(self, pages=2, returncode=0):
+        self.pages, self.returncode, self.calls = pages, returncode, []
+
+    def __call__(self, cmd, **_kwargs):
+        self.calls.append(cmd)
+        batch = next(a for a in cmd if a.startswith("--batch="))
+        for n in range(1, self.pages + 1):
+            make_page(batch.removeprefix("--batch=") % n, dark=n % 2 == 0)
+        return type("R", (), {"returncode": self.returncode})()
+
+
+@pytest.fixture
+def fake_scanner(monkeypatch):
+    run = FakeRun()
+    monkeypatch.setattr(photopipe.subprocess, "run", run)
+    monkeypatch.setattr(photopipe.shutil, "which", lambda _name: "/usr/bin/scanimage")
+    monkeypatch.delenv("PHOTOPIPE_SCANNER", raising=False)
+    return run
+
+
+def test_scan_command_uses_the_documented_settings(tmp_path):
+    cmd = photopipe.build_scan_command("dev:1", tmp_path)
+    for expected in ("-d", "dev:1", "--duplex=yes", "--double-feed-detection", "Thin"):
+        assert expected in cmd
+    assert cmd[cmd.index("--resolution") + 1] == "600"
+    assert cmd[cmd.index("--scan-area") + 1] == "Auto Detect"
+    assert cmd[cmd.index("--mode") + 1] == "Color"
+    assert not any("skip-blankpages" in a for a in cmd)  # it breaks the pairing
+    assert f"--batch={tmp_path}/page_%04d.jpg" in cmd
+
+
+def test_scan_is_a_dry_run_unless_applied(tmp_path, fake_scanner, capsys):
+    box = tmp_path / "box1"
+    assert photopipe.main(["scan", str(box), "--device", "dev:1"]) == 0
+    assert fake_scanner.calls == []
+    assert not box.exists()
+    assert "Dry run" in capsys.readouterr().out
+
+
+def test_scan_apply_runs_scanimage_into_the_box(tmp_path, fake_scanner):
+    box = tmp_path / "box1"
+    assert photopipe.main(["scan", str(box), "--device", "dev:1", "--apply"]) == 0
+    assert len(fake_scanner.calls) == 1
+    assert sorted(p.name for p in box.iterdir()) == ["page_0001.jpg", "page_0002.jpg"]
+
+
+def test_scan_reads_the_device_from_the_environment(tmp_path, fake_scanner, monkeypatch):
+    monkeypatch.setenv("PHOTOPIPE_SCANNER", "env:dev")
+    assert photopipe.main(["scan", str(tmp_path / "b"), "--apply"]) == 0
+    assert "env:dev" in fake_scanner.calls[0]
+
+
+def test_scan_needs_a_device(tmp_path, fake_scanner, capsys):
+    assert photopipe.main(["scan", str(tmp_path / "b"), "--apply"]) == 1
+    assert "PHOTOPIPE_SCANNER" in capsys.readouterr().out
+    assert fake_scanner.calls == []
+
+
+def test_scan_refuses_a_box_that_already_has_scans(tmp_path, fake_scanner, capsys):
+    make_page(tmp_path / "page_0001.jpg", dark=False)
+    assert photopipe.main(["scan", str(tmp_path), "--device", "d", "--apply"]) == 1
+    assert "already has scans" in capsys.readouterr().out
+    assert fake_scanner.calls == []
+
+
+def test_scan_refuses_a_box_with_paired_scans(tmp_path, fake_scanner):
+    make_page(tmp_path / "0001_front.jpg", dark=True)
+    assert photopipe.main(["scan", str(tmp_path), "--device", "d", "--apply"]) == 1
+    assert fake_scanner.calls == []
+
+
+def test_scan_fails_without_scanimage(tmp_path, fake_scanner, monkeypatch, capsys):
+    monkeypatch.setattr(photopipe.shutil, "which", lambda _name: None)
+    assert photopipe.main(["scan", str(tmp_path / "b"), "--device", "d", "--apply"]) == 1
+    assert "scanimage not found" in capsys.readouterr().out
+
+
+def test_scan_reports_a_scanner_error(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(photopipe.subprocess, "run", FakeRun(pages=0, returncode=7))
+    monkeypatch.setattr(photopipe.shutil, "which", lambda _name: "/usr/bin/scanimage")
+    assert photopipe.main(["scan", str(tmp_path / "b"), "--device", "d", "--apply"]) == 1
+    assert "exit code 7" in capsys.readouterr().out
+
+
+def test_scan_fails_when_no_pages_came_out(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(photopipe.subprocess, "run", FakeRun(pages=0))
+    monkeypatch.setattr(photopipe.shutil, "which", lambda _name: "/usr/bin/scanimage")
+    assert photopipe.main(["scan", str(tmp_path / "b"), "--device", "d", "--apply"]) == 1
+    assert "no pages" in capsys.readouterr().out
