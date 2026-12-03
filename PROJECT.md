@@ -29,7 +29,7 @@ done even if its color is not fixed.
 
 ## How a box goes through
 
-1. Scan with `scanimage` into `Raw/<box>/`. Settings: 600 dpi, Color, Auto Detect,
+1. Scan with `photopipe.py scan` (a wrapper around `scanimage`) into `Raw/<box>/`. Settings: 600 dpi, Color, Auto Detect,
    duplex, JPEG, double-feed detection Thin, no blank-page skipping (it breaks the
    pairing). Feed the prints with the top edge down. Fragile, curled or taped prints
    do not go through the feeder.
@@ -68,9 +68,8 @@ usually in a bottom corner.
 
 ## Not built yet
 
-Rotation and color fix, crop-to-the-writing for reading, imprint detection, a
-`scan` command, the metadata and sorting step, the library import, and the skill
-that runs a box in one go.
+Rotation and color fix, crop-to-the-writing for reading, imprint detection, the
+metadata and sorting step, and the library import.
 
 ## Open decisions
 
