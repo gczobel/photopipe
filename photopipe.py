@@ -4,6 +4,9 @@
   pair      Turn page_0001.jpg ... from a duplex batch into NNNN_front.jpg /
             NNNN_back.jpg pairs and write manifest.csv. Dry run unless --apply.
   classify  Look at every NNNN_back.jpg and decide: blank, marked or review.
+  scan      Scan a loaded feeder (duplex, 600 dpi) into a new box folder as
+            page_NNNN.jpg. Dry run unless --apply. Device: --device or the
+            PHOTOPIPE_SCANNER environment variable.
 
 Run it as:  python3 -I photopipe.py <command> <folder> [options]
 
@@ -11,7 +14,10 @@ Raw scans are only renamed, never rewritten. Nothing is deleted.
 """
 import argparse
 import csv
+import os
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -263,6 +269,56 @@ def cmd_classify(args):
     return 0
 
 
+# ---------------------------------------------------------------- scan
+
+def build_scan_command(device, folder):
+    """The scanimage command for one box. Settings are in PROJECT.md.
+
+    No blank-page skipping on purpose: it breaks the front/back pairing.
+    """
+    return ["scanimage", "-d", device,
+            "--source", "ADF", "--duplex=yes", "--mode", "Color",
+            "--resolution", "600", "--scan-area", "Auto Detect",
+            "--double-feed-detection", "Thin",
+            "--format=jpeg", f"--batch={Path(folder) / 'page_%04d.jpg'}",
+            "--batch-print"]
+
+
+def cmd_scan(args):
+    folder = Path(args.folder)
+    device = args.device or os.environ.get("PHOTOPIPE_SCANNER")
+    if not device:
+        print("No scanner device. Pass --device or set PHOTOPIPE_SCANNER "
+              "(see `scanimage -L`).")
+        return 1
+    if folder.is_dir() and any(PAGE_RE.match(p.name) or PAIR_RE.match(p.name)
+                               for p in folder.iterdir()):
+        print(f"{folder} already has scans. Use a new folder for a new box; "
+              "nothing was scanned.")
+        return 1
+    cmd = build_scan_command(device, folder)
+    print("Command:", " ".join(cmd))
+    if not args.apply:
+        print("\nDry run. Load the feeder, then add --apply to scan.")
+        return 0
+    if not shutil.which("scanimage"):
+        print("scanimage not found. Install the sane-backends tools.")
+        return 1
+    folder.mkdir(parents=True, exist_ok=True)
+    # "Document feeder out of documents" at the end of a batch is normal and
+    # exits 0, so any non-zero code is a real failure.
+    result = subprocess.run(cmd, check=False)  # noqa: S603
+    if result.returncode != 0:
+        print(f"scanimage failed with exit code {result.returncode}.")
+        return 1
+    pages = sorted(p.name for p in folder.iterdir() if PAGE_RE.match(p.name))
+    if not pages:
+        print("scanimage finished but wrote no pages. Is the feeder loaded?")
+        return 1
+    print(f"\nScanned {len(pages)} pages into {folder}. Next: pair {folder}")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -275,6 +331,11 @@ def main(argv=None):
     c.add_argument("folder")
     c.add_argument("--debug", help="write overlay images to this folder")
     c.set_defaults(fn=cmd_classify)
+    sc = sub.add_parser("scan")
+    sc.add_argument("folder", help="new box folder, e.g. Raw/box_01")
+    sc.add_argument("--device", help="scanimage device name")
+    sc.add_argument("--apply", action="store_true")
+    sc.set_defaults(fn=cmd_scan)
     args = ap.parse_args(argv)
     return args.fn(args)
 
