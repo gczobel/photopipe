@@ -1,0 +1,32 @@
+[project]
+name = "photopipe"
+version = "0.0.1"
+description = "Command-line tool for digitising old prints."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["numpy", "pillow"]
+
+[dependency-groups]
+test = ["pytest", "pytest-cov", "pytest-timeout"]
+lint = ["ruff ~= 0.17.6"]
+dev = [{ include-group = "test" }, { include-group = "lint" }]
+
+[tool.uv]
+# A single script run as `python3 -I photopipe.py`, not an installable package.
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["test"]
+pythonpath = ["."]
+addopts = "--durations=10"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "C4", "SIM", "S", "RUF"]
+ignore = ["C408"]  # dict(...) calls are a deliberate style here
+
+[tool.ruff.lint.per-file-ignores]
+"test/**/*.py" = ["S101"]
