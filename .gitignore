@@ -1,0 +1,21 @@
+# Data never goes in this repo. The tool is public, the photos and notes are private.
+*.jpg
+*.jpeg
+*.png
+*.tif
+*.tiff
+*.heic
+Raw/
+Photos/
+box.txt
+notes.csv
+manifest.csv
+backs.csv
+transcription-guide.md
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+*.egg-info/
+.pytest_cache/

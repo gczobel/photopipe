@@ -1,0 +1,31 @@
+# photopipe
+
+A small command-line tool for digitising a box of old prints with a duplex
+sheet-fed scanner. It turns a batch of scans into front and back pairs, finds the
+backs that have writing, and leaves the rest of the work (reading the notes,
+color, dates, import into a photo library) to later steps.
+
+Status: early. Two commands work, the others are planned. See `PROJECT.md`.
+
+## What it does today
+
+- `photopipe.py pair <folder> [--apply]` renames `page_NNNN.jpg` from a duplex
+  batch into `NNNN_front.jpg` and `NNNN_back.jpg` and writes `manifest.csv`. It
+  decides which side is the photo by brightness, so it does not depend on the order
+  the scanner sends the sides. It stops without renaming anything if the page count
+  is odd, if two sides were not scanned together, or if a file does not decode.
+- `photopipe.py classify <folder> [--debug DIR]` labels each back `blank`, `marked`
+  or `review`. It compares each pixel with the paper around it, ignores the blue
+  channel because yellowing paper absorbs blue, drops dust by size, and looks for
+  clusters of letter-sized marks.
+
+Raw scans are only renamed, never rewritten. Nothing is deleted.
+
+## Requirements
+
+Python 3 with `numpy` and `Pillow`. Run it as `python3 -I photopipe.py ...`.
+
+## Privacy
+
+The repo holds the tool only. Photos, scans, transcriptions and name lists live in
+a separate private folder and are ignored by `.gitignore`.

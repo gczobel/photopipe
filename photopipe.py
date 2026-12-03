@@ -1,0 +1,283 @@
+#!/usr/bin/env python3
+"""Family photo pipeline, stage 1 and 2.
+
+  pair      Turn page_0001.jpg ... from a duplex batch into NNNN_front.jpg /
+            NNNN_back.jpg pairs and write manifest.csv. Dry run unless --apply.
+  classify  Look at every NNNN_back.jpg and decide: blank, marked or review.
+
+Run it as:  python3 -I photopipe.py <command> <folder> [options]
+
+Raw scans are only renamed, never rewritten. Nothing is deleted.
+"""
+import argparse
+import csv
+import re
+import sys
+from pathlib import Path
+
+import numpy as np
+from PIL import Image, ImageFilter
+
+PAGE_RE = re.compile(r"^page_(\d+)\.jpe?g$", re.I)
+PAIR_RE = re.compile(r"^(\d+)_(front|back)\.jpe?g$", re.I)
+
+# pair: max seconds between the two sides of one print. Real gap was ~0.03 s,
+# the gap between two prints was ~1.3 s or more.
+MAX_PAIR_GAP_S = 0.5
+# pair: minimum difference in mean brightness before I trust "darker = photo".
+MIN_SIDE_DIFF = 0.08
+
+# classify defaults (tuned on test_01..test_03, see README of the session)
+WORK_LONG_SIDE = 1000      # px, long side of the working copy
+MARGIN = 0.04              # ignore this fraction on each edge (shadows)
+CLOSE_K = 15               # px, bigger than a pen stroke, smaller than a stain
+INK_DROP = 0.12            # darker than local paper by this much (0..1)
+MIN_SPECK_PX = 12          # smaller components are dust
+SUBSTANTIAL_SIDE = 18      # px, a mark this long on one side can be a letter
+SUBSTANTIAL_AREA = 30      # ink px
+NEIGHBOUR_DIST = 90        # px, letters of one word or line sit this close
+MARKED_SCORE = 3           # text-like marks needed to say "marked"
+BLANK_MAX_SUBSTANTIAL = 2  # up to this many lone marks still counts as blank
+
+
+def load_small(path, long_side):
+    im = Image.open(path)
+    im.draft("RGB", (im.width // 2, im.height // 2))
+    im = im.convert("RGB")
+    f = long_side / max(im.size)
+    if f < 1:
+        im = im.resize((round(im.width * f), round(im.height * f)), Image.BOX)
+    return im
+
+
+def lum(im):
+    a = np.asarray(im, dtype=np.float32) / 255.0
+    return a @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
+
+
+def center(a, frac=0.8):
+    h, w = a.shape
+    dy, dx = int(h * (1 - frac) / 2), int(w * (1 - frac) / 2)
+    return a[dy:h - dy, dx:w - dx]
+
+
+# ---------------------------------------------------------------- pair
+
+def cmd_pair(args):
+    folder = Path(args.folder)
+    pages = sorted(p for p in folder.iterdir() if PAGE_RE.match(p.name))
+    if not pages:
+        print(f"No page_*.jpg in {folder}; nothing to pair.")
+        return 0
+    problems = []
+    if len(pages) % 2:
+        problems.append(f"odd page count ({len(pages)}): a page is missing or "
+                        "a print was fed single-sided. Not pairing anything.")
+    # decode check
+    for p in pages:
+        try:
+            with Image.open(p) as im:
+                im.load()
+        except Exception as e:  # noqa: BLE001
+            problems.append(f"{p.name} does not decode: {e}")
+
+    plan = []
+    if not problems:
+        start = 1 + max([int(m.group(1)) for p in folder.iterdir()
+                         if (m := PAIR_RE.match(p.name))] or [0])
+        for i in range(0, len(pages), 2):
+            a, b = pages[i], pages[i + 1]
+            gap = abs(a.stat().st_mtime_ns - b.stat().st_mtime_ns) / 1e9
+            if gap > MAX_PAIR_GAP_S:
+                problems.append(f"{a.name}/{b.name} are {gap:.2f}s apart, "
+                                "probably not the same print")
+                continue
+            la = center(lum(load_small(a, 400))).mean()
+            lb = center(lum(load_small(b, 400))).mean()
+            if abs(la - lb) < MIN_SIDE_DIFF:
+                problems.append(f"{a.name}/{b.name}: cannot tell the photo "
+                                f"side (brightness {la:.2f} vs {lb:.2f})")
+                continue
+            front, back = (a, b) if la < lb else (b, a)
+            n = start + i // 2
+            plan.append(dict(id=f"{n:04d}", front=front, back=back,
+                             order="front_first" if front is a else "back_first",
+                             lum_front=min(la, lb), lum_back=max(la, lb)))
+    if problems:
+        print("STOPPED, nothing renamed:")
+        for p in problems:
+            print("  -", p)
+        return 1
+
+    for e in plan:
+        print(f"{e['id']}  front={e['front'].name}  back={e['back'].name}  "
+              f"({e['order']}, lum {e['lum_front']:.2f}/{e['lum_back']:.2f})")
+    if not args.apply:
+        print(f"\nDry run: {len(plan)} pairs. Add --apply to rename.")
+        return 0
+
+    manifest = folder / "manifest.csv"
+    new = not manifest.exists()
+    with manifest.open("a", newline="") as fh:
+        w = csv.writer(fh)
+        if new:
+            w.writerow(["id", "front_orig", "back_orig", "order",
+                        "lum_front", "lum_back"])
+        for e in plan:
+            fr = folder / f"{e['id']}_front.jpg"
+            bk = folder / f"{e['id']}_back.jpg"
+            e["front"].rename(fr)
+            e["back"].rename(bk)
+            w.writerow([e["id"], e["front"].name, e["back"].name, e["order"],
+                        f"{e['lum_front']:.3f}", f"{e['lum_back']:.3f}"])
+    print(f"\nRenamed {len(plan)} pairs, manifest at {manifest}")
+    return 0
+
+
+# ---------------------------------------------------------------- classify
+
+def ink_mask(small):
+    """Pixels that are sharply darker than the paper around them.
+
+    Closing (max then min) wipes out thin dark strokes, leaving the paper
+    tone, stains included. Whatever is darker than that by INK_DROP in the red
+    or green channel is ink. Blue is ignored on purpose. Yellowing and foxing
+    on old paper absorb blue, while blue ink drops red, pink ink drops green
+    and pencil drops both. Big soft stains end up in the background, so they
+    do not show up as marks.
+    """
+    chans = small.split()[:2]
+    drop = None
+    for ch in chans:
+        bg = ch.filter(ImageFilter.MaxFilter(CLOSE_K)).filter(
+            ImageFilter.MinFilter(CLOSE_K)).filter(ImageFilter.GaussianBlur(4))
+        d = (np.asarray(bg, np.float32) - np.asarray(ch, np.float32)) / 255.0
+        drop = d if drop is None else np.maximum(drop, d)
+    mask = drop > INK_DROP
+    h, w = mask.shape
+    my, mx = int(h * MARGIN), int(w * MARGIN)
+    mask[:my], mask[h - my:], mask[:, :mx], mask[:, w - mx:] = 0, 0, 0, 0
+    return mask
+
+
+def components(mask):
+    """8-connected components of a dilated mask. Returns list of (area, bbox)."""
+    dil = np.asarray(Image.fromarray((mask * 255).astype(np.uint8)).filter(
+        ImageFilter.MaxFilter(5))) > 0
+    h, w = dil.shape
+    labels = np.zeros((h, w), np.int32)
+    out = []
+    ys, xs = np.nonzero(dil)
+    n = 0
+    for y0, x0 in zip(ys, xs):
+        if labels[y0, x0]:
+            continue
+        n += 1
+        labels[y0, x0] = n
+        stack, pts = [(y0, x0)], []
+        while stack:
+            y, x = stack.pop()
+            pts.append((y, x))
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    ny, nx = y + dy, x + dx
+                    if 0 <= ny < h and 0 <= nx < w and dil[ny, nx] \
+                            and not labels[ny, nx]:
+                        labels[ny, nx] = n
+                        stack.append((ny, nx))
+        p = np.array(pts)
+        area = int(mask[p[:, 0], p[:, 1]].sum())
+        out.append((area, (p[:, 1].min(), p[:, 0].min(),
+                           p[:, 1].max(), p[:, 0].max())))
+    return out
+
+
+def judge(mask):
+    """Decide blank / marked / review from an ink mask. Returns (verdict, stats).
+
+    A mark is "substantial" if it is big enough to be part of a letter. Text
+    is substantial marks that have another substantial mark close by. A stain
+    is usually one lone blob and dust is below the size limit.
+    """
+    comps = components(mask)
+    kept = [c for c in comps if c[0] >= MIN_SPECK_PX]
+    sub = []
+    for area, (x0, y0, x1, y1) in kept:
+        if max(x1 - x0, y1 - y0) >= SUBSTANTIAL_SIDE and area >= SUBSTANTIAL_AREA:
+            sub.append(((x0 + x1) / 2, (y0 + y1) / 2))
+    score = 0
+    for i, (cx, cy) in enumerate(sub):
+        if any(j != i and (cx - ox) ** 2 + (cy - oy) ** 2 <= NEIGHBOUR_DIST ** 2
+               for j, (ox, oy) in enumerate(sub)):
+            score += 1
+    h, w = mask.shape
+    inner = (h - 2 * int(h * MARGIN)) * (w - 2 * int(w * MARGIN))
+    if score >= MARKED_SCORE:
+        verdict = "marked"
+    elif score == 0 and len(sub) <= BLANK_MAX_SUBSTANTIAL:
+        verdict = "blank"
+    else:
+        verdict = "review"
+    stats = dict(verdict=verdict, text_score=score, substantial=len(sub),
+                 components=len(kept), specks=len(comps) - len(kept),
+                 ink_frac=round(sum(c[0] for c in kept) / inner, 5))
+    return stats, comps
+
+
+def classify_back(path, debug_dir=None):
+    small = load_small(path, WORK_LONG_SIDE)
+    stats, comps = judge(ink_mask(small))
+    if debug_dir:
+        from PIL import ImageDraw
+        dbg = small.copy()
+        d = ImageDraw.Draw(dbg)
+        for area, (x0, y0, x1, y1) in comps:
+            col = (255, 0, 0) if area >= MIN_SPECK_PX else (0, 160, 255)
+            d.rectangle((x0, y0, x1, y1), outline=col, width=2)
+        d.text((8, 8), f"{path.name[:4]} {stats['verdict']} "
+               f"score={stats['text_score']} sub={stats['substantial']} "
+               f"n={stats['components']}", fill=(255, 0, 0))
+        Path(debug_dir).mkdir(parents=True, exist_ok=True)
+        dbg.save(Path(debug_dir) / f"{path.parent.name}_{path.stem}_debug.jpg")
+    return dict(file=path.name, **stats)
+
+
+def cmd_classify(args):
+    folder = Path(args.folder)
+    backs = sorted(p for p in folder.iterdir()
+                   if (m := PAIR_RE.match(p.name)) and m.group(2) == "back")
+    if not backs:
+        print(f"No NNNN_back.jpg in {folder}. Run 'pair --apply' first.")
+        return 1
+    rows = [classify_back(p, args.debug) for p in backs]
+    for r in rows:
+        print(f"{r['file']}  {r['verdict']:7} score={r['text_score']:3} "
+              f"substantial={r['substantial']:3} components={r['components']:3} "
+              f"specks={r['specks']:3} ink_frac={r['ink_frac']}")
+    out = folder / "backs.csv"
+    with out.open("w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
+    print(f"\nWrote {out}")
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("pair")
+    p.add_argument("folder")
+    p.add_argument("--apply", action="store_true")
+    p.set_defaults(fn=cmd_pair)
+    c = sub.add_parser("classify")
+    c.add_argument("folder")
+    c.add_argument("--debug", help="write overlay images to this folder")
+    c.set_defaults(fn=cmd_classify)
+    args = ap.parse_args(argv)
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
