@@ -7,8 +7,26 @@ from any client, whatever local hooks or ignore rules were bypassed.
 import subprocess
 from pathlib import PurePosixPath
 
-PRIVATE_SUFFIXES = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic", ".gif", ".webp", ".bmp", ".xmp"}
-PRIVATE_NAMES = {"box.txt", "notes.csv", "manifest.csv", "backs.csv", "batch.yaml", "transcription-guide.md"}
+PRIVATE_SUFFIXES = {
+    ".jpg",
+    ".jpeg",
+    ".png",
+    ".tif",
+    ".tiff",
+    ".heic",
+    ".gif",
+    ".webp",
+    ".bmp",
+    ".xmp",
+}
+PRIVATE_NAMES = {
+    "box.txt",
+    "notes.csv",
+    "manifest.csv",
+    "backs.csv",
+    "batch.yaml",
+    "transcription-guide.md",
+}
 PRIVATE_DIRS = {"Raw", "Photos"}
 
 
