@@ -7,8 +7,8 @@ from any client, whatever local hooks or ignore rules were bypassed.
 import subprocess
 from pathlib import PurePosixPath
 
-PRIVATE_SUFFIXES = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic", ".gif", ".webp", ".bmp"}
-PRIVATE_NAMES = {"box.txt", "notes.csv", "manifest.csv", "backs.csv", "transcription-guide.md"}
+PRIVATE_SUFFIXES = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".heic", ".gif", ".webp", ".bmp", ".xmp"}
+PRIVATE_NAMES = {"box.txt", "notes.csv", "manifest.csv", "backs.csv", "batch.yaml", "transcription-guide.md"}
 PRIVATE_DIRS = {"Raw", "Photos"}
 
 
@@ -38,5 +38,7 @@ def test_the_detector_catches_private_paths():
     assert is_private(PurePosixPath("scans/0001_front.JPG"))
     assert is_private(PurePosixPath("Raw/box1/page_0001.tif"))
     assert is_private(PurePosixPath("notes.csv"))
+    assert is_private(PurePosixPath("batch.yaml"))
+    assert is_private(PurePosixPath("1987/trip/0007.jpg.xmp"))
     assert not is_private(PurePosixPath("photopipe.py"))
     assert not is_private(PurePosixPath("test/test_photopipe.py"))

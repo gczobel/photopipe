@@ -5,12 +5,14 @@
 *.tif
 *.tiff
 *.heic
+*.xmp
 Raw/
 Photos/
 box.txt
 notes.csv
 manifest.csv
 backs.csv
+batch.yaml
 transcription-guide.md
 
 # Python
