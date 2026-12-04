@@ -2,79 +2,133 @@
 
 ## North star
 
-Every selected print becomes one upright, color-corrected JPEG in a photo library
-(Immich) with its date and the text from its back. The original scans are kept
-untouched.
+Every selected print becomes one upright JPEG, filed under `year/event`, with its
+date and the text from its back. The original scans are kept untouched. Color
+correction is a bonus.
 
-These are defaults. Change one only with a reason written next to it. Color
-correction is a bonus. A print that is scanned, dated and in the library counts as
-done even if its color is not fixed.
+These are defaults. Change one only with a reason written next to it. A print that
+is scanned, dated and filed counts as done even if its color is not fixed.
+
+Changed 2026-12-04: the target is a folder tree, not the photo library (Immich).
+Reason: the owner browses by folder, and the library import can wait. The import is
+still planned and comes after filing.
 
 ## Rules
 
 1. Originals are never modified, and nothing is deleted. Everything else can be
    rebuilt from them.
-2. Work in boxes of about 50 prints. A box is finished only when it is in the
-   library, and the next box does not start before that.
+2. Work in batches of about 50 prints. A batch is one scanning session. It is not a
+   physical box and says nothing about where the prints came from. A batch is
+   finished only when its prints are filed, and the next batch does not start before
+   that.
 3. Text is copied as written, and doubts are flagged in `needs_check`. Nothing is
    fixed silently.
-4. Dates come from the back, from a date printed on the photo, or from the box.
-   A printed date is a claim, because cameras were often set wrong. Flag it when it
-   disagrees with the other prints in its box. No date from those sources means the
+4. A date has a value, a precision, a source and, when useful, a note with the
+   evidence. Sources, from strongest to weakest:
+   - `back`: written on the back.
+   - `imprint`: printed on the photo. A printed date is a claim, because cameras
+     were often set wrong. Flag it when it disagrees with the other prints in its
+     batch.
+   - `owner`: the owner looked at the print and decided.
+   - `batch`: taken from the batch note. Flag it if the picture contradicts it.
+   - `inferred`: Claude's suggestion from the picture (clothes, cars, film look).
+     Always flagged in `needs_check` until the owner confirms it.
+
+   Precision is `day`, `month`, `year` or `decade`. No source gives a date means the
    date stays empty.
 5. Do not build what the photo library already does. No custom database, no face
    tagging.
-6. After box 1, decide whether to scale up, based on the minutes and tokens that
-   one box took.
+6. After batch 1, decide whether to scale up, based on the minutes and tokens that
+   one batch took.
 
-## How a box goes through
+## How a batch goes through
 
-1. Scan with `photopipe.py scan` (a wrapper around `scanimage`) into `Raw/<box>/`. Settings: 600 dpi, Color, Auto Detect,
-   duplex, JPEG, double-feed detection Thin, no blank-page skipping (it breaks the
-   pairing). Feed the prints with the top edge down. Fragile, curled or taped prints
-   do not go through the feeder.
-2. Pair with `photopipe.py pair --apply`. The scanner sends the back first, then the
-   front. The script decides which side is the photo and names the files.
-3. Classify with `photopipe.py classify`. Each back is `blank`, `marked` or
-   `review`. Blank backs get moved into a subfolder, not deleted. Spot-check some
-   of the blank pile, because faint pencil can look like dirt.
-4. Read the marked and review backs. Claude reads them from the images, with no
-   OCR, and writes `notes.csv` (id, back_text, date, read_by, needs_check). Names
-   and places come from a private `transcription-guide.md` outside this repo.
-5. Fix and sort (not built yet). Rotation and color on copies, dates into the
-   metadata, folders by year or decade, import into the library.
+Who does it: **you** (the owner), **auto** (the tool), **Claude**.
 
-## Date imprints on fronts (optional, per box)
+1. **Choose** (you). Pick about 50 prints. Fragile, curled or taped prints do not go
+   through the feeder. Optionally write the batch note: era, place, event, origin
+   (free text, a box number if there is one), and a default tone (`color` or `bw`).
+2. **Scan** (you load the feeder, then auto). `photopipe.py scan` wraps `scanimage`
+   into `Raw/<batch>/`. Settings: 600 dpi, Color, Auto Detect, duplex, JPEG,
+   double-feed detection Thin, no blank-page skipping (it breaks the pairing). Feed
+   the prints with the top edge down. Always Color, also for black-and-white prints
+   (see Dropped ideas).
+3. **Pair** (auto). `photopipe.py pair --apply`. The scanner sends the back first,
+   then the front. The script decides which side is the photo and names the files.
+   Planned naming: `b014-p007-f` and `b014-p007-b` (batch, print, side).
+4. **Classify** (auto, you spot-check). `photopipe.py classify`. Each back is
+   `blank`, `marked` or `review`. Blank backs get moved into a subfolder, not
+   deleted. Spot-check some of the blank pile, because faint pencil can look like
+   dirt.
+5. **Read** (Claude). Claude reads the marked and review backs from the images, with
+   no OCR, and writes `batch.yaml` with one entry per print: `back_text`, `date`
+   (value, precision, source, note), `event`, `tone`, `read_by` and `needs_check`.
+   Claude also proposes a date, event and tone for each print, using the back, any
+   printed date, the batch note and the picture. Names and places come from a
+   private `transcription-guide.md` outside this repo.
+6. **Review** (you). Go through `batch.yaml`, mostly the `needs_check` items. Fix
+   the readings, confirm or correct dates, name the events. A review page with
+   thumbnails that enlarge is planned for later.
+7. **Fix the image** (auto, not built). Rotation, and color on copies. Color prints
+   get a per-channel levels stretch, tuned on real prints. `tone: bw` converts to
+   grays, choosing the channel mix with the best contrast. `tone: bw-keep-tint` only
+   rotates and adjusts contrast.
+8. **File** (auto, not built). The finished JPEG goes to `<year>/<event>/`, with the
+   exact date and the transcription in a sidecar next to it. Only the best known
+   precision names the folder: `1987/`, or `1960s/` when only the decade is known.
+   Dates that are unknown go to `undated/`, and a dated print without an event goes
+   to `<year>/general/`. Placement happens once, after review. Filenames keep the
+   stable id, `b014-p007.jpg`.
+
+The batch and its sidecars are plain YAML, edited by hand in step 6. Dates are
+quoted, so `1987` and `1980s` stay text.
+
+## Date imprints on fronts (optional, per batch)
 
 From about the 1990s some prints have a yellow or orange date printed on the photo,
 usually in a bottom corner.
 
 - `read-imprints: off` is the default. The fronts are not examined.
-- `read-imprints: auto` goes in a `box.txt` in the box folder. The script looks in
-  the four corners of every front for a yellow or orange patch, and only those crops
-  are read.
+- `read-imprints: auto` goes in the batch note. The script looks in the four corners
+  of every front for a yellow or orange patch, and only those crops are read.
 - A calibration print scanned first can show the script the imprint color for that
-  box. It is optional.
+  batch. It is optional.
 - Copy the date as printed. If day and month could be swapped, flag it.
 
 ## Dropped ideas
 
 - `tesseract` as an automatic reader. On test stamps it got phone and street digits
   wrong with no warning.
-- A list of known stamps to repair faded ones. Revisit after the first box, if the
+- A list of known stamps to repair faded ones. Revisit after the first batch, if the
   same stamps keep coming back.
-- One calibration picture deciding whether a box has imprints. A camera's date
+- One calibration picture deciding whether a batch has imprints. A camera's date
   option was on for some rolls only.
+- Scanning black-and-white prints in Gray mode. Old prints are yellowed or toned, so
+  Color keeps the information and the gray conversion can be chosen per print
+  afterwards. Gray applies to the backs too, and classify needs the color channels.
+  Only the file size would improve. Revisit as an opt-in for all-B&W batches if a test
+  on a real print says it is worth it.
+- Date folders as a generated view over a batch-based store. The folders are the
+  real store, and the owner prefers that.
 
 ## Not built yet
 
-Rotation and color fix, crop-to-the-writing for reading, imprint detection, the
-metadata and sorting step, and the library import.
+Batch note and `batch.yaml` (the skill and tool still use `box` and `notes.csv`),
+the print naming above, rotation and color fix, tone conversion, crop-to-the-writing
+for reading, imprint detection, the filing step, the review page, and the library
+import.
 
 ## Open decisions
 
-- How files get into the library: external library or upload.
-- What date to give a print that has only a year.
+- How files get into the library (external library or upload), and what the folder
+  tree must look like for it. A file that moves after import is a new file there, so
+  filing comes first.
+- How the library shows a year-only date. Test with one file.
+- Whether the scanner leaves a date in the scan file. The library could show the
+  scan date for undated prints. Test with one scan.
 - Whether the color fix looks good enough, judged on test prints.
 - Where the originals live and how they are backed up.
-- Whether the physical order of a box means anything.
+- Whether a decade-precision date is stored as a year placeholder or only in the
+  description and a keyword.
+- Event names: free text, reused across years (`house`, `wedding`). Whether to keep
+  a list so they stay consistent.
