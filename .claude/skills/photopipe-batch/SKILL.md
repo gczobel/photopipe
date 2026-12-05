@@ -75,11 +75,23 @@ Run commands as `python3 -I photopipe.py <command> <folder>`.
      color. List sepia and strongly yellowed prints in `needs_check`, because the user
      chooses whether the tint stays. When unset, the batch `default_tone` applies.
 
-5. **Stop.**
+5. **Tone check** (optional, only for black-and-white fronts).
+   Ask the user whether this batch, or some prints in it, are black and white. The
+   `tone` command runs on every front in the folder, so use it only on a batch of
+   black-and-white prints (or a folder holding just those fronts).
+   Run `tone <batch>` (dry run) and show the result. Report any print with blown-out
+   highlights: levels cannot bring that detail back, and the user may want to rescan
+   it with less exposure. After they confirm, run it with `--apply`, then look at the
+   three candidates in `<batch>/working/` (`mild`, `strong`, `mid`) for a few prints
+   and recommend one, or let the user choose. Say plainly if a print still has a
+   local problem, such as one washed-out corner, because `tone` only does global
+   levels and cannot fix that. Nothing is invented. The scans are never touched.
+
+6. **Stop.**
    Report counts, how many entries have `needs_check`, and what needs the user. The
-   user reviews `batch.yaml` next (a review page is planned). Fixing rotation and
-   color, tone conversion and filing into `year/event` are not built yet. The next
-   batch does not start before this one is finished.
+   user reviews `batch.yaml` next (a review page is planned). Rotation, the color fix,
+   local repairs and filing into `year/event` are not built yet. The next batch does
+   not start before this one is finished.
 
 ## batch.yaml
 
