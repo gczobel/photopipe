@@ -311,3 +311,32 @@ def test_review_writes_contact_sheets_and_leaves_scans_alone(tmp_path):
 
 def test_review_needs_backs(tmp_path):
     assert photopipe.main(["review", str(tmp_path)]) == 1
+
+
+def make_pencil_back(path, *, strokes, drop, noise=True):
+    """Paper with paper-grain noise and `strokes` faint marks (drop = how much darker)."""
+    rng = np.random.default_rng(1)
+    arr = np.full((700, 1000, 3), PAPER, np.float32)
+    if noise:
+        arr += rng.normal(0, 2.5, arr.shape[:2])[..., None]
+    im = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(im)
+    for i in range(strokes):
+        x = 200 + i * 40
+        col = tuple(int(c - 255 * drop) for c in PAPER)
+        d.rectangle((x, 300, x + 8, 340), fill=col)
+    im.save(path, quality=95)
+
+
+def test_classify_does_not_call_faint_pencil_blank(tmp_path, capsys):
+    make_pencil_back(tmp_path / "0001_back.jpg", strokes=8, drop=0.08)
+    assert photopipe.main(["classify", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert " blank " not in out
+    assert "FAINT writing" in out
+
+
+def test_classify_still_calls_a_clean_noisy_back_blank(tmp_path, capsys):
+    make_pencil_back(tmp_path / "0001_back.jpg", strokes=0, drop=0.0)
+    assert photopipe.main(["classify", str(tmp_path)]) == 0
+    assert " blank " in capsys.readouterr().out
