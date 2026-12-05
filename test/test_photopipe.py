@@ -267,3 +267,47 @@ def test_scan_leaves_no_empty_folder_when_the_device_fails(tmp_path, monkeypatch
     box = tmp_path / "b"
     assert photopipe.main(["scan", str(box), "--device", "d", "--apply"]) == 1
     assert not box.exists()
+
+
+# ---------------------------------------------------------------- review
+
+def make_faint_back(path):
+    """Paper with faint pencil-like strokes in one corner only."""
+    im = Image.new("RGB", (1000, 700), PAPER)
+    d = ImageDraw.Draw(im)
+    for i in range(8):
+        x = 600 + i * 30
+        d.rectangle((x, 450, x + 6, 490), fill=(PAPER[0] - 40, PAPER[1] - 40, PAPER[2] - 35))
+    im.save(path, quality=95)
+
+
+def test_review_crops_to_the_writing_and_boosts_contrast(tmp_path):
+    make_faint_back(tmp_path / "0001_back.jpg")
+    assert photopipe.main(["review", str(tmp_path)]) == 0
+    out = Image.open(tmp_path / "working" / "review" / "0001_back.jpg")
+    assert out.width < 300 and out.height < 150  # cropped from 500x350 (draft decode)
+    arr = np.asarray(out).astype(float)
+    assert arr.max() - arr.min() > 100  # faint strokes now stand out
+
+
+def test_review_keeps_the_whole_page_when_there_is_no_writing(tmp_path, capsys):
+    Image.new("RGB", (1000, 700), PAPER).save(tmp_path / "0001_back.jpg")
+    assert photopipe.main(["review", str(tmp_path)]) == 0
+    assert "no writing found" in capsys.readouterr().out
+    # JPEG draft decoding halves this small test image; a crop would be far narrower
+    assert Image.open(tmp_path / "working" / "review" / "0001_back.jpg").width == 500
+
+
+def test_review_writes_contact_sheets_and_leaves_scans_alone(tmp_path):
+    for n in range(1, 14):
+        make_faint_back(tmp_path / f"{n:04d}_back.jpg")
+    before = (tmp_path / "0001_back.jpg").read_bytes()
+    assert photopipe.main(["review", str(tmp_path)]) == 0
+    review = tmp_path / "working" / "review"
+    assert sorted(p.name for p in review.glob("contact_*.jpg")) == [
+        "contact_01.jpg", "contact_02.jpg"]  # 12 per sheet
+    assert (tmp_path / "0001_back.jpg").read_bytes() == before
+
+
+def test_review_needs_backs(tmp_path):
+    assert photopipe.main(["review", str(tmp_path)]) == 1
