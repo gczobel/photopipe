@@ -70,9 +70,10 @@ textarea { min-height: 96px; resize: vertical; }
 textarea.mono { font-family: var(--font-mono); font-size: .95rem; }
 input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 .edited { border-color: var(--accent); }
-.confirm { display: flex; align-items: center; gap: 10px; padding: 0 14px 14px; }
-.confirm input { width: 22px; min-height: 22px; height: 22px; }
-.confirm label { margin: 0; color: var(--ink); font-size: 1rem; }
+.confirm { margin: 0 14px 14px; }
+.confirm label { display: flex; align-items: center; gap: 12px; margin: 0; padding: 10px 12px; min-height: 48px; color: var(--ink); font-size: 1rem; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.confirm input { width: 26px; height: 26px; min-height: 26px; flex: none; padding: 0; accent-color: var(--ok); cursor: pointer; }
+.confirm label:has(input:checked) { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); font-weight: 500; }
 .bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
 .bar .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0; }
 .progress { font-size: .92rem; color: var(--muted); min-width: 0; }
@@ -122,7 +123,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
       backText: "Text on the back", backHint: "Copy exactly what is written",
       date: "Date", dateHint: "1974, 1974-08, 1974-08-15 or 1970s",
       precision: "Precision", bound: "How firm", placeF: "Place", eventF: "Event", note: "Note",
-      tone: "Tone", toneCandidate: "Tone candidate", confirm: "This print is reviewed",
+      tone: "Tone", toneCandidate: "Gray version", toneCandidateHint: "black and white only; pick one of the three made by the tone step",
+      confirm: "Mark this print as reviewed",
       confirmedPill: "reviewed", flaggedPill: "to check",
       saving: "Saving…", saved: "Saved", notSaved: "Not saved. Check your connection.", nothing: "No changes yet",
       done: "Done, send to Claude", reopen: "Reopen", doneNote: "Sent. Claude will continue from here.",
@@ -141,7 +143,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
       backText: "Texto en el reverso", backHint: "Copia exactamente lo que está escrito",
       date: "Fecha", dateHint: "1974, 1974-08, 1974-08-15 o 1970s",
       precision: "Precisión", bound: "Qué tan firme", placeF: "Lugar", eventF: "Evento", note: "Nota",
-      tone: "Tono", toneCandidate: "Candidato de tono", confirm: "Esta foto está revisada",
+      tone: "Tono", toneCandidate: "Versión en gris", toneCandidateHint: "solo blanco y negro; elige una de las tres que genera el paso de tono",
+      confirm: "Marcar esta foto como revisada",
       confirmedPill: "revisada", flaggedPill: "por revisar",
       saving: "Guardando…", saved: "Guardado", notSaved: "No se guardó. Revisa tu conexión.", nothing: "Sin cambios todavía",
       done: "Listo, enviar a Claude", reopen: "Reabrir", doneNote: "Enviado. Claude continúa desde aquí.",
@@ -202,7 +205,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     if (finished) $("save").textContent = T.doneNote;
   }
 
-  function isOpen(card) { return !current(card).confirmed && (card.needs_check || []).length > 0; }
+  function isOpen(card) { return !current(card).confirmed; }
 
   function label(f, text, hint) { return el("label", { "for": f, text: text + (hint ? " · " + hint : "") }); }
 
@@ -255,15 +258,20 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     add("place", T.placeF, input("place"));
     add("event", T.eventF, input("event"));
     add("tone", T.tone, select("tone"));
-    add("tone_candidate", T.toneCandidate, select("tone_candidate"));
+    add("tone_candidate", T.toneCandidate + " · " + T.toneCandidateHint, select("tone_candidate"));
     add("note", T.note, input("note", "textarea"), true);
     art.appendChild(fields);
 
     var cb = el("input", { type: "checkbox", id: card.id + "-confirmed" });
     cb.checked = cur.confirmed;
-    art.appendChild(el("div", { "class": "confirm" }, [cb, el("label", { "for": card.id + "-confirmed", text: T.confirm })]));
+    art.appendChild(el("div", { "class": "confirm" }, [el("label", {}, [cb, el("span", { text: T.confirm })])]));
 
-    function onChange() { collect(card, art); }
+    function showCandidate() {
+      var bw = fields.querySelector("select[id$='-tone']").value.indexOf("bw") === 0;
+      fields.querySelector("select[id$='-tone_candidate']").parentNode.hidden = !bw;
+    }
+    showCandidate();
+    function onChange() { showCandidate(); collect(card, art); }
     fields.querySelectorAll("input, select, textarea").forEach(function (n) {
       n.addEventListener("input", onChange); n.addEventListener("change", onChange);
     });
