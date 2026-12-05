@@ -69,10 +69,13 @@ Who does it: **you** (the owner), **auto** (the tool), **Claude**.
 6. **Review** (you). Go through `batch.yaml`, mostly the `needs_check` items. Fix
    the readings, confirm or correct dates, name the events. A review page with
    thumbnails that enlarge is planned for later.
-7. **Fix the image** (auto, not built). Rotation, and color on copies. Color prints
-   get a per-channel levels stretch, tuned on real prints. `tone: bw` converts to
-   grays, choosing the channel mix with the best contrast. `tone: bw-keep-tint` only
-   rotates and adjusts contrast.
+7. **Fix the image** (partly built). Rotation, and color on copies. Color prints
+   get a per-channel levels stretch, tuned on real prints (not built). For black and
+   white, `photopipe.py tone` is built: it analyses a small copy, then writes three
+   gray candidates (`mild`, `strong`, `mid`) into `working/` and you pick one. It
+   uses luma unless you pass `--channel`, and it only does global levels and gamma,
+   so a local problem such as one washed-out corner stays. `tone: bw-keep-tint` only
+   rotates and adjusts contrast (not built).
 8. **File** (auto, not built). The finished JPEG goes to `<year>/<event>/`, with the
    exact date and the transcription in a sidecar next to it. Only the best known
    precision names the folder: `1987/`, or `1960s/` when only the decade is known.
@@ -114,9 +117,9 @@ usually in a bottom corner.
 ## Not built yet
 
 Batch note and `batch.yaml` (the skill and tool still use `box` and `notes.csv`),
-the print naming above, rotation and color fix, tone conversion, crop-to-the-writing
-for reading, imprint detection, the filing step, the review page, and the library
-import.
+the print naming above, rotation, the color fix, the `bw-keep-tint` tone, reading
+`tone` from `batch.yaml`, local repairs (a washed-out area), crop-to-the-writing for
+reading, imprint detection, the filing step, the review page, and the library import.
 
 ## Open decisions
 
