@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Print review</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: one column of cards, image on top, fields below; a sticky bar keeps progress and Done in reach on a phone. */
+:root {
+  --bg: #f3f5f7;
+  --surface: #ffffff;
+  --ink: #1b2430;
+  --muted: #5d6b7a;
+  --line: #d5dce3;
+  --accent: #1f5f8b;
+  --accent-ink: #ffffff;
+  --flag: #8a5a00;
+  --flag-bg: #fff3d6;
+  --ok: #1d6b45;
+  --ok-bg: #dff3e8;
+  --font-body: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #12171d; --surface: #1b232c; --ink: #e6ebf0; --muted: #98a6b5; --line: #2f3b47;
+    --accent: #6cb4e4; --accent-ink: #0d1318; --flag: #f1c36a; --flag-bg: #3a2e12;
+    --ok: #7fd3a5; --ok-bg: #173325;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #12171d; --surface: #1b232c; --ink: #e6ebf0; --muted: #98a6b5; --line: #2f3b47;
+  --accent: #6cb4e4; --accent-ink: #0d1318; --flag: #f1c36a; --flag-bg: #3a2e12;
+  --ok: #7fd3a5; --ok-bg: #173325;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 16px/1.45 var(--font-body); padding-bottom: 88px; }
+.wrap { max-width: 760px; margin: 0 auto; padding: 0 16px; }
+header { padding: 24px 0 12px; }
+h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 6px; text-wrap: balance; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--muted); font-size: .95rem; margin: 0; padding: 0; list-style: none; }
+.facts b { color: var(--ink); font-weight: 500; }
+.tabs { display: flex; gap: 8px; margin: 12px 0; }
+.tab { font: inherit; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 8px 14px; min-height: 40px; cursor: pointer; }
+.tab[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; margin: 0 0 16px; overflow: hidden; }
+.card.flagged { border-left: 5px solid var(--flag); }
+.card.confirmed { border-left: 5px solid var(--ok); }
+.card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.cid { font-family: var(--font-mono); font-weight: 500; }
+.pill { font-size: .8rem; padding: 2px 8px; border-radius: 999px; background: var(--flag-bg); color: var(--flag); }
+.pill.ok { background: var(--ok-bg); color: var(--ok); }
+.imgs { display: grid; grid-template-columns: 1fr; gap: 8px; padding: 12px 14px 0; }
+.imgs.two { grid-template-columns: 2fr 1fr; }
+.imgs button { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); padding: 0; cursor: zoom-in; min-width: 0; }
+.imgs img { display: block; width: 100%; height: auto; max-height: 340px; object-fit: contain; }
+.cap { font-size: .75rem; color: var(--muted); padding: 2px 0 4px; }
+.flags { margin: 12px 14px 0; padding: 8px 12px; background: var(--flag-bg); color: var(--flag); border-radius: 6px; font-size: .92rem; }
+.flags ul { margin: 4px 0 0; padding-left: 18px; }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 14px; }
+.fields .wide { grid-column: 1 / -1; }
+label { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 3px; }
+input, select, textarea { width: 100%; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 9px 10px; min-height: 44px; }
+textarea { min-height: 96px; resize: vertical; }
+textarea.mono { font-family: var(--font-mono); font-size: .95rem; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+.edited { border-color: var(--accent); }
+.confirm { display: flex; align-items: center; gap: 10px; padding: 0 14px 14px; }
+.confirm input { width: 22px; min-height: 22px; height: 22px; }
+.confirm label { margin: 0; color: var(--ink); font-size: 1rem; }
+.bar { position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); }
+.bar .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0; }
+.progress { font-size: .92rem; color: var(--muted); min-width: 0; }
+.progress b { color: var(--ink); }
+.save { font-size: .8rem; color: var(--muted); }
+.done { font: inherit; font-weight: 600; background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 8px; padding: 10px 18px; min-height: 44px; cursor: pointer; }
+.done.reopen { background: var(--surface); color: var(--ink); border: 1px solid var(--line); }
+.notice { padding: 24px 0; color: var(--muted); }
+.lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.88); display: none; align-items: center; justify-content: center; padding: 12px; z-index: 10; }
+.lightbox.open { display: flex; }
+.lightbox img { max-width: 100%; max-height: 100%; object-fit: contain; }
+@media (max-width: 520px) { .fields { grid-template-columns: 1fr; } .imgs.two { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: no-preference) { .tab, .done { transition: background .15s; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1 id="title">Print review</h1>
+    <ul class="facts" id="facts"></ul>
+    <div class="tabs" id="tabs" hidden>
+      <button class="tab" id="tab-check" type="button" aria-pressed="true"></button>
+      <button class="tab" id="tab-all" type="button" aria-pressed="false"></button>
+    </div>
+  </header>
+  <main id="list"><p class="notice" id="loading">Loading…</p></main>
+</div>
+<div class="bar" id="bar" hidden>
+  <div class="wrap">
+    <div class="progress"><span id="progress"></span><br><span class="save" id="save"></span></div>
+    <button class="done" id="done" type="button"></button>
+  </div>
+</div>
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true"><img id="lightbox-img" alt=""></div>
+
+<script>
+(function () {
+  "use strict";
+  var STR = {
+    en: {
+      loading: "Loading…", noDb: "This page needs you to be signed in to claude.ai to save your answers.",
+      empty: "No prints have been loaded yet. Ask Claude to load the batch.",
+      slow: "The data is slow to load. Keep this page open.",
+      toCheck: "To check", all: "All", prints: "prints", flagged: "flagged", reviewed: "reviewed",
+      origin: "Origin", era: "Era", place: "Place", event: "Event",
+      back: "Back", front: "Front", flagsTitle: "Claude was unsure about",
+      backText: "Text on the back", backHint: "Copy exactly what is written",
+      date: "Date", dateHint: "1974, 1974-08, 1974-08-15 or 1970s",
+      precision: "Precision", bound: "How firm", placeF: "Place", eventF: "Event", note: "Note",
+      tone: "Tone", toneCandidate: "Tone candidate", confirm: "This print is reviewed",
+      confirmedPill: "reviewed", flaggedPill: "to check",
+      saving: "Saving…", saved: "Saved", notSaved: "Not saved. Check your connection.", nothing: "No changes yet",
+      done: "Done, send to Claude", reopen: "Reopen", doneNote: "Sent. Claude will continue from here.",
+      none: "(not set)", day: "day", month: "month", year: "year", decade: "decade",
+      exact: "exact", circa: "circa", "not-after": "this year or earlier", "not-before": "this year or later",
+      color: "color", bw: "black and white", "bw-keep-tint": "black and white, keep tint",
+      mild: "mild", strong: "strong", mid: "mid", zoom: "Tap to enlarge", noPending: "all reviewed"
+    },
+    es: {
+      loading: "Cargando…", noDb: "Esta página necesita que hayas iniciado sesión en claude.ai para guardar tus respuestas.",
+      empty: "Todavía no se cargó ninguna foto. Pídele a Claude que cargue el lote.",
+      slow: "Los datos tardan en cargar. Deja esta página abierta.",
+      toCheck: "Por revisar", all: "Todas", prints: "fotos", flagged: "marcadas", reviewed: "revisadas",
+      origin: "Origen", era: "Época", place: "Lugar", event: "Evento",
+      back: "Reverso", front: "Frente", flagsTitle: "Claude tuvo dudas sobre",
+      backText: "Texto en el reverso", backHint: "Copia exactamente lo que está escrito",
+      date: "Fecha", dateHint: "1974, 1974-08, 1974-08-15 o 1970s",
+      precision: "Precisión", bound: "Qué tan firme", placeF: "Lugar", eventF: "Evento", note: "Nota",
+      tone: "Tono", toneCandidate: "Candidato de tono", confirm: "Esta foto está revisada",
+      confirmedPill: "revisada", flaggedPill: "por revisar",
+      saving: "Guardando…", saved: "Guardado", notSaved: "No se guardó. Revisa tu conexión.", nothing: "Sin cambios todavía",
+      done: "Listo, enviar a Claude", reopen: "Reabrir", doneNote: "Enviado. Claude continúa desde aquí.",
+      none: "(sin definir)", day: "día", month: "mes", year: "año", decade: "década",
+      exact: "exacta", circa: "aproximada", "not-after": "ese año o antes", "not-before": "ese año o después",
+      color: "color", bw: "blanco y negro", "bw-keep-tint": "blanco y negro, conservar tinte",
+      mild: "suave", strong: "fuerte", mid: "medio", zoom: "Toca para ampliar", noPending: "todo revisado"
+    }
+  };
+  var T = STR.en;
+  var FIELDS = ["back_text", "date", "date_precision", "date_bound", "event", "place", "note", "tone", "tone_candidate"];
+  var SELECTS = {
+    date_precision: ["", "day", "month", "year", "decade"],
+    date_bound: ["", "exact", "circa", "not-after", "not-before"],
+    tone: ["", "color", "bw", "bw-keep-tint"],
+    tone_candidate: ["", "mild", "strong", "mid"]
+  };
+  var db = null, cards = [], edits = {}, view = "check", finished = false;
+  var timers = {}, inFlight = {}, dirty = {};
+  var $ = function (id) { return document.getElementById(id); };
+
+  function el(tag, props, kids) {
+    var n = document.createElement(tag);
+    Object.keys(props || {}).forEach(function (k) {
+      if (k === "text") n.textContent = props[k];
+      else if (k === "class") n.className = props[k];
+      else n.setAttribute(k, props[k]);
+    });
+    (kids || []).forEach(function (c) { if (c) n.appendChild(c); });
+    return n;
+  }
+
+  function current(card) {
+    var e = edits[card.id] || {};
+    var out = {};
+    FIELDS.forEach(function (f) { out[f] = e[f] !== undefined ? e[f] : (card[f] || ""); });
+    out.confirmed = !!e.confirmed;
+    return out;
+  }
+
+  function counts() {
+    var flagged = 0, reviewed = 0;
+    cards.forEach(function (c) {
+      var done = current(c).confirmed;
+      if (done) reviewed++;
+      else if ((c.needs_check || []).length) flagged++;
+    });
+    return { flagged: flagged, reviewed: reviewed };
+  }
+
+  function updateBar() {
+    var c = counts();
+    $("progress").textContent = cards.length + " " + T.prints + " · " + c.flagged + " " + T.flagged + " · " + c.reviewed + " " + T.reviewed;
+    $("tab-check").textContent = T.toCheck + " (" + cards.filter(isOpen).length + ")";
+    $("tab-all").textContent = T.all + " (" + cards.length + ")";
+    $("done").textContent = finished ? T.reopen : T.done;
+    $("done").className = "done" + (finished ? " reopen" : "");
+    if (finished) $("save").textContent = T.doneNote;
+  }
+
+  function isOpen(card) { return !current(card).confirmed && (card.needs_check || []).length > 0; }
+
+  function label(f, text, hint) { return el("label", { "for": f, text: text + (hint ? " · " + hint : "") }); }
+
+  function buildCard(card) {
+    var cur = current(card);
+    var flags = card.needs_check || [];
+    var art = el("article", { "class": "card" + (cur.confirmed ? " confirmed" : flags.length ? " flagged" : ""), id: "card-" + card.id });
+    var pill = el("span", { "class": "pill" + (cur.confirmed ? " ok" : ""), text: cur.confirmed ? T.confirmedPill : (flags.length ? T.flaggedPill : "") });
+    if (!cur.confirmed && !flags.length) pill.hidden = true;
+    art.appendChild(el("div", { "class": "card-head" }, [el("span", { "class": "cid", text: card.id }), pill]));
+
+    var imgs = el("div", { "class": "imgs" + (card.front_url && card.back_url ? " two" : "") });
+    [["back_url", T.back], ["front_url", T.front]].forEach(function (p) {
+      if (!card[p[0]]) return;
+      var img = el("img", { src: card[p[0]], alt: p[1] + " " + card.id, loading: "lazy" });
+      var b = el("button", { type: "button", "aria-label": T.zoom + ": " + p[1] }, [img]);
+      b.addEventListener("click", function () { $("lightbox-img").src = card[p[0]]; $("lightbox").classList.add("open"); });
+      imgs.appendChild(el("div", {}, [el("div", { "class": "cap", text: p[1] }), b]));
+    });
+    art.appendChild(imgs);
+
+    if (flags.length) {
+      var ul = el("ul");
+      flags.forEach(function (f) { ul.appendChild(el("li", { text: f })); });
+      art.appendChild(el("div", { "class": "flags" }, [el("b", { text: T.flagsTitle }), ul]));
+    }
+
+    var fields = el("div", { "class": "fields" });
+    function add(f, labelText, node, wide) {
+      var box = el("div", { "class": wide ? "wide" : "" }, [label(card.id + "-" + f, labelText), node]);
+      fields.appendChild(box);
+    }
+    function input(f, kind) {
+      var n = kind === "textarea" ? el("textarea", { "class": "mono" }) : el("input", { type: "text", autocomplete: "off" });
+      n.id = card.id + "-" + f; n.value = cur[f];
+      if (f === "date") n.setAttribute("inputmode", "numeric");
+      if (f === "date") n.placeholder = T.dateHint;
+      return n;
+    }
+    function select(f) {
+      var n = el("select", { id: card.id + "-" + f });
+      SELECTS[f].forEach(function (v) { n.appendChild(el("option", { value: v, text: v ? (T[v] || v) : T.none })); });
+      n.value = cur[f];
+      return n;
+    }
+    add("back_text", T.backText + " · " + T.backHint, input("back_text", "textarea"), true);
+    add("date", T.date, input("date"));
+    add("date_precision", T.precision, select("date_precision"));
+    add("date_bound", T.bound, select("date_bound"));
+    add("place", T.placeF, input("place"));
+    add("event", T.eventF, input("event"));
+    add("tone", T.tone, select("tone"));
+    add("tone_candidate", T.toneCandidate, select("tone_candidate"));
+    add("note", T.note, input("note", "textarea"), true);
+    art.appendChild(fields);
+
+    var cb = el("input", { type: "checkbox", id: card.id + "-confirmed" });
+    cb.checked = cur.confirmed;
+    art.appendChild(el("div", { "class": "confirm" }, [cb, el("label", { "for": card.id + "-confirmed", text: T.confirm })]));
+
+    function onChange() { collect(card, art); }
+    fields.querySelectorAll("input, select, textarea").forEach(function (n) {
+      n.addEventListener("input", onChange); n.addEventListener("change", onChange);
+    });
+    cb.addEventListener("change", onChange);
+    return art;
+  }
+
+  function collect(card, art) {
+    var e = {};
+    FIELDS.forEach(function (f) {
+      var v = $(card.id + "-" + f).value;
+      var orig = card[f] || "";
+      var node = $(card.id + "-" + f);
+      node.classList.toggle("edited", v !== orig);
+      if (v !== orig) e[f] = v;
+    });
+    var cbox = $(card.id + "-confirmed");
+    if (cbox.checked) e.confirmed = true;
+    edits[card.id] = e;
+    art.classList.toggle("confirmed", cbox.checked);
+    art.classList.toggle("flagged", !cbox.checked && (card.needs_check || []).length > 0);
+    var pill = art.querySelector(".pill");
+    pill.hidden = !cbox.checked && !(card.needs_check || []).length;
+    pill.className = "pill" + (cbox.checked ? " ok" : "");
+    pill.textContent = cbox.checked ? T.confirmedPill : T.flaggedPill;
+    updateBar();
+    schedule(card.id);
+  }
+
+  function schedule(id) {
+    dirty[id] = true;
+    $("save").textContent = T.saving;
+    clearTimeout(timers[id]);
+    timers[id] = setTimeout(function () { flush(id); }, 700);
+  }
+
+  function flush(id) {
+    if (!db) return;
+    if (inFlight[id]) { timers[id] = setTimeout(function () { flush(id); }, 400); return; }
+    inFlight[id] = true; dirty[id] = false;
+    var body = {};
+    Object.keys(edits[id] || {}).forEach(function (k) { body[k] = edits[id][k]; });
+    db.doc("edits/" + id).set(body).then(function () {
+      inFlight[id] = false;
+      if (!Object.keys(dirty).some(function (k) { return dirty[k]; })) $("save").textContent = T.saved;
+    }, function () { inFlight[id] = false; dirty[id] = true; $("save").textContent = T.notSaved; });
+  }
+
+  function render() {
+    var list = $("list");
+    list.textContent = "";
+    var shown = cards.filter(function (c) { return view === "all" || isOpen(c); });
+    if (!shown.length) list.appendChild(el("p", { "class": "notice", text: cards.length ? T.noPending : T.empty }));
+    shown.forEach(function (c) { list.appendChild(buildCard(c)); });
+    updateBar();
+  }
+
+  function setView(v) {
+    view = v;
+    $("tab-check").setAttribute("aria-pressed", v === "check");
+    $("tab-all").setAttribute("aria-pressed", v === "all");
+    render();
+  }
+
+  function applyMeta(meta) {
+    T = STR[meta.lang] || STR.en;
+    document.documentElement.lang = STR[meta.lang] ? meta.lang : "en";
+    var title = meta.title || meta.batch || "";
+    $("title").textContent = title;
+    document.title = title || T.toCheck;
+    var facts = $("facts"); facts.textContent = "";
+    [["origin", T.origin], ["era", T.era], ["place", T.place], ["event", T.event]].forEach(function (p) {
+      if (meta[p[0]]) facts.appendChild(el("li", {}, [el("span", { text: p[1] + ": " }), el("b", { text: meta[p[0]] })]));
+    });
+  }
+
+  $("tab-check").addEventListener("click", function () { setView("check"); });
+  $("tab-all").addEventListener("click", function () { setView("all"); });
+  $("lightbox").addEventListener("click", function () { $("lightbox").classList.remove("open"); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") $("lightbox").classList.remove("open"); });
+  $("done").addEventListener("click", function () {
+    if (!db) return;
+    Object.keys(timers).forEach(function (id) { if (dirty[id]) { clearTimeout(timers[id]); flush(id); } });
+    finished = !finished;
+    db.doc("status/review").set({ state: finished ? "done" : "open" }).then(updateBar, function () { finished = !finished; $("save").textContent = T.notSaved; updateBar(); });
+    updateBar();
+  });
+
+  var slow = setTimeout(function () { if (!cards.length) $("loading").textContent = T.slow; }, 10000);
+
+  claude.use("db").then(function (handle) {
+    db = handle;
+    if (!db) { clearTimeout(slow); $("loading").textContent = T.noDb; return null; }
+    return Promise.all([db.doc("batch/meta").get(), db.collection("cards").get(), db.collection("edits").get(), db.doc("status/review").get()]);
+  }).then(function (res) {
+    if (!res) return;
+    clearTimeout(slow);
+    var meta = res[0].exists ? res[0].data() : {};
+    applyMeta(meta);
+    cards = res[1].docs.map(function (d) { return d.data(); }).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+    res[2].docs.forEach(function (d) { edits[d.id] = d.data(); });
+    finished = res[3].exists && res[3].data().state === "done";
+    $("loading").remove();
+    $("tabs").hidden = false; $("bar").hidden = false;
+    if (!cards.length) { $("tabs").hidden = true; }
+    $("save").textContent = T.nothing;
+    if (cards.length && !cards.some(isOpen)) view = "all";
+    $("tab-check").setAttribute("aria-pressed", view === "check");
+    $("tab-all").setAttribute("aria-pressed", view === "all");
+    render();
+  }).catch(function () { $("loading") && ($("loading").textContent = T.noDb); });
+})();
+</script>
+</body>
+</html>
