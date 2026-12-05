@@ -34,9 +34,8 @@ Run commands as `python3 -I photopipe.py <command> <folder>`.
 
 1. **Scan** (a human loads the feeder).
    Ask the user to switch the scanner on and load the feeder. Never scan before they
-   say it is loaded. Prints go in with the top edge down. Fragile, curled or taped
-   prints do not go through the feeder. Always scan in Color, also for black-and-white
-   prints. The tone is handled later.
+   say it is loaded. Prints go in with the top edge down. Always scan in Color, also
+   for black-and-white prints. The tone is handled later.
    Run `scan <batch>` and show the dry run. After they confirm, run it with `--apply`.
    "Document feeder out of documents" at the end is normal.
 
