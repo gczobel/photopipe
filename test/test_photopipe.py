@@ -224,3 +224,46 @@ def test_scan_fails_when_no_pages_came_out(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(photopipe.shutil, "which", lambda _name: "/usr/bin/scanimage")
     assert photopipe.main(["scan", str(tmp_path / "b"), "--device", "d", "--apply"]) == 1
     assert "no pages" in capsys.readouterr().out
+
+
+def test_scan_warns_about_an_all_black_page(tmp_path, fake_scanner, monkeypatch, capsys):
+    fake_scanner.pages = 4
+    box = tmp_path / "b"
+    orig = fake_scanner.__call__
+
+    def run(cmd, **kw):
+        res = orig(cmd, **kw)
+        Image.new("RGB", (400, 300), (0, 0, 0)).save(box / "page_0003.jpg")
+        return res
+
+    monkeypatch.setattr(photopipe.subprocess, "run", run)
+    assert photopipe.main(["scan", str(box), "--device", "d", "--apply"]) == 0
+    out = capsys.readouterr().out
+    assert "page_0003.jpg is almost black" in out
+    assert "page_0001.jpg is almost" not in out
+
+
+def test_scan_warns_about_a_page_far_from_the_usual_size(
+    tmp_path, fake_scanner, monkeypatch, capsys
+):
+    fake_scanner.pages = 4
+    box = tmp_path / "b"
+    orig = fake_scanner.__call__
+
+    def run(cmd, **kw):
+        res = orig(cmd, **kw)
+        make_page(box / "page_0004.jpg", dark=True, size=(1200, 900))
+        return res
+
+    monkeypatch.setattr(photopipe.subprocess, "run", run)
+    assert photopipe.main(["scan", str(box), "--device", "d", "--apply"]) == 0
+    assert "page_0004.jpg is 9.0x the usual size" in capsys.readouterr().out
+
+
+def test_scan_leaves_no_empty_folder_when_the_device_fails(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(photopipe.shutil, "which", lambda _n: "/usr/bin/scanimage")
+    monkeypatch.setattr(photopipe.subprocess, "run",
+                        lambda cmd, **_k: type("R", (), {"returncode": 1})())
+    box = tmp_path / "b"
+    assert photopipe.main(["scan", str(box), "--device", "d", "--apply"]) == 1
+    assert not box.exists()

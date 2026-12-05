@@ -63,6 +63,10 @@ CLIP_WHITE = 250  # gray level at or above this counts as blown out
 CLIP_BLACK = 5  # gray level at or below this counts as crushed
 CLIP_WARN = 0.05  # warn when more than this fraction is clipped
 
+# scan: checks on the pages scanimage wrote.
+DARK_PAGE_MEAN = 0.03  # mean brightness (0..1) below this is an all-black page
+SIZE_OUTLIER = 0.5  # a page this far (fraction) from the median pixel count is odd
+
 
 def load_small(path, long_side):
     im = Image.open(path)
@@ -302,6 +306,29 @@ def build_scan_command(device, folder):
             "--batch-print"]
 
 
+def check_scanned_pages(folder, pages):
+    """Warnings about pages that look like a feeder misfeed.
+
+    An all-black page, or a page whose size is far from the median one, is
+    reported. Nothing is moved or changed. Prints differ in size, so a size
+    outlier is only a reason to look, not proof.
+    """
+    warnings, sizes = [], {}
+    for name in pages:
+        with Image.open(Path(folder) / name) as im:
+            sizes[name] = im.width * im.height
+            mean = float(lum(load_small(Path(folder) / name, 200)).mean())
+        if mean < DARK_PAGE_MEAN:
+            warnings.append(f"{name} is almost black (brightness {mean:.3f}): "
+                            "probably a misfeed. Look at it before pairing.")
+    median = float(np.median(list(sizes.values())))
+    for name, px in sizes.items():
+        if abs(px - median) > SIZE_OUTLIER * median:
+            warnings.append(f"{name} is {px / median:.1f}x the usual size: "
+                            "check it before pairing.")
+    return warnings
+
+
 def cmd_scan(args):
     folder = Path(args.folder)
     device = args.device or os.environ.get("PHOTOPIPE_SCANNER")
@@ -322,17 +349,22 @@ def cmd_scan(args):
     if not shutil.which("scanimage"):
         print("scanimage not found. Install the sane-backends tools.")
         return 1
+    created = not folder.exists()
     folder.mkdir(parents=True, exist_ok=True)
     # "Document feeder out of documents" at the end of a batch is normal and
     # exits 0, so any non-zero code is a real failure.
     result = subprocess.run(cmd, check=False)  # noqa: S603
+    pages = sorted(p.name for p in folder.iterdir() if PAGE_RE.match(p.name))
+    if created and not pages:
+        folder.rmdir()  # the device never opened: leave no empty folder behind
     if result.returncode != 0:
         print(f"scanimage failed with exit code {result.returncode}.")
         return 1
-    pages = sorted(p.name for p in folder.iterdir() if PAGE_RE.match(p.name))
     if not pages:
         print("scanimage finished but wrote no pages. Is the feeder loaded?")
         return 1
+    for warning in check_scanned_pages(folder, pages):
+        print("WARNING:", warning)
     print(f"\nScanned {len(pages)} pages into {folder}. Next: pair {folder}")
     return 0
 
