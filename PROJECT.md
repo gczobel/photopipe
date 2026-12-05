@@ -45,9 +45,9 @@ still planned and comes after filing.
 
 Who does it: **you** (the owner), **auto** (the tool), **Claude**.
 
-1. **Choose** (you). Pick about 50 prints. Fragile, curled or taped prints do not go
-   through the feeder. Optionally write the batch note: era, place, event, origin
-   (free text, a box number if there is one), and a default tone (`color` or `bw`).
+1. **Choose** (you). Pick about 50 prints. Optionally write the batch note: era, place, event,
+   origin (free text, a box number if there is one), and a default tone (`color` or
+   `bw`).
 2. **Scan** (you load the feeder, then auto). `photopipe.py scan` wraps `scanimage`
    into `Raw/<batch>/`. Settings: 600 dpi, Color, Auto Detect, duplex, JPEG,
    double-feed detection Thin, no blank-page skipping (it breaks the pairing). Feed
