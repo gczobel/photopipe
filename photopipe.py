@@ -9,6 +9,10 @@
             PHOTOPIPE_SCANNER environment variable.
   review    Write small, contrast-boosted copies of every back (cropped to the
             writing) and contact sheets into <folder>/working/review/.
+  cards     Read batch.yaml and write working/cards/: small front and back images
+            and cards.json, the data for the interactive review page.
+  apply-review  Apply the owner's edits (a JSON file from the review page) to
+            batch.yaml. Checks everything first, keeps batch.yaml.bak.
   tone      Black-and-white fronts: analyse a small copy of each NNNN_front.jpg,
             then write three gray candidates to <folder>/working/. Dry run
             unless --apply. Plain levels and gamma, nothing is invented.
@@ -20,6 +24,7 @@ copies into working/ and never touches the scans.
 """
 import argparse
 import csv
+import json
 import os
 import re
 import shutil
@@ -29,6 +34,8 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageFilter
+from ruamel.yaml import YAML
+from ruamel.yaml.scalarstring import DoubleQuotedScalarString, LiteralScalarString
 
 PAGE_RE = re.compile(r"^page_(\d+)\.jpe?g$", re.I)
 PAIR_RE = re.compile(r"^(\d+)_(front|back)\.jpe?g$", re.I)
@@ -392,6 +399,144 @@ def cmd_review(args):
     return 0
 
 
+# ---------------------------------------------------------------- review page
+
+FRONT_LONG_SIDE = 800  # px, long side of a front on the review page
+DATE_RE = re.compile(r"^(\d{4}(-\d{2}(-\d{2})?)?|\d{3}0s)?$")
+EDIT_ENUMS = {
+    "date_precision": {"", "day", "month", "year", "decade"},
+    "date_bound": {"", "exact", "circa", "not-after", "not-before"},
+    "tone": {"", "color", "bw", "bw-keep-tint"},
+    "tone_candidate": {"", "mild", "strong", "mid"},
+}
+EDIT_TEXT = {"back_text", "date", "date_note", "event", "event_note", "place", "note"}
+EDIT_FIELDS = EDIT_TEXT | set(EDIT_ENUMS) | {"confirmed"}
+CARD_FIELDS = ("back_text", "date", "date_precision", "date_bound", "date_source", "date_note",
+               "event", "event_note", "place", "note", "tone", "tone_candidate", "needs_check")
+
+
+def load_batch(folder):
+    path = Path(folder) / "batch.yaml"
+    if not path.exists():
+        return None, None, path
+    yaml = YAML()
+    yaml.preserve_quotes = True
+    with path.open() as fh:
+        return yaml, yaml.load(fh), path
+
+
+def print_card_id(batch_data, entry):
+    return f"{batch_data.get('batch', 'batch')}-{entry['id']}"
+
+
+def cmd_cards(args):
+    folder = Path(args.folder)
+    _, data, path = load_batch(folder)
+    if data is None or not data.get("prints"):
+        print(f"No prints in {path}. Write batch.yaml first (see the skill).")
+        return 1
+    out = folder / "working" / "cards"
+    out.mkdir(parents=True, exist_ok=True)
+    meta = {k: str(data.get(k) or "") for k in ("batch", "origin", "era", "place", "event")}
+    cards = []
+    for entry in data["prints"]:
+        cid = print_card_id(data, entry)
+        card = {"id": cid, "print": str(entry["id"])}
+        for field in CARD_FIELDS:
+            value = entry.get(field)
+            card[field] = [str(v) for v in value or []] if field == "needs_check" else str(
+                value or "")
+        for side in ("front", "back"):
+            src = folder / f"{entry['id']}_{side}.jpg"
+            if src.exists():
+                if side == "back":
+                    im, _ = review_copy(src)
+                else:
+                    im = load_small(src, FRONT_LONG_SIDE)
+                im.save(out / f"{cid}_{side}.jpg", quality=85)
+                card[f"{side}_image"] = f"{cid}_{side}.jpg"
+        cards.append(card)
+    (out / "cards.json").write_text(json.dumps({"meta": meta, "cards": cards}, indent=1))
+    print(f"Wrote {len(cards)} cards and their images into {out}. Scans untouched.")
+    return 0
+
+
+def validate_edits(edits, batch_data):
+    """Return a list of problems with an edits object; empty means it is safe to apply."""
+    known = {print_card_id(batch_data, e) for e in batch_data["prints"]}
+    problems = []
+    if not isinstance(edits, dict):
+        return ["the edits file must be a JSON object of card id to fields"]
+    for cid, fields in edits.items():
+        if cid not in known:
+            problems.append(f"{cid}: no such print in this batch")
+            continue
+        if not isinstance(fields, dict):
+            problems.append(f"{cid}: edits must be an object")
+            continue
+        for name, value in fields.items():
+            if name not in EDIT_FIELDS:
+                problems.append(f"{cid}: unknown field {name}")
+            elif name == "confirmed":
+                if not isinstance(value, bool):
+                    problems.append(f"{cid}: confirmed must be true or false")
+            elif not isinstance(value, str):
+                problems.append(f"{cid}: {name} must be text")
+            elif name in EDIT_ENUMS and value not in EDIT_ENUMS[name]:
+                problems.append(f"{cid}: {name} cannot be {value!r}")
+            elif name == "date" and not DATE_RE.match(value.strip()):
+                problems.append(f"{cid}: date {value!r} is not YYYY, YYYY-MM, YYYY-MM-DD or YYYYs")
+    return problems
+
+
+def apply_edits(batch_data, edits):
+    """Apply validated edits. Returns the number of prints changed."""
+    changed = 0
+    for entry in batch_data["prints"]:
+        fields = edits.get(print_card_id(batch_data, entry))
+        if not fields:
+            continue
+        for name, value in fields.items():
+            if name == "confirmed":
+                if value:
+                    entry["needs_check"] = []
+                continue
+            value = value.strip() if name != "back_text" else value.rstrip("\n")
+            if str(entry.get(name) or "") == value:
+                continue
+            if name == "date":
+                entry["date_source"] = "owner"
+                value = DoubleQuotedScalarString(value)
+            elif name == "back_text":
+                entry["read_by"] = "owner"
+                if "\n" in value:
+                    value = LiteralScalarString(value + "\n")
+            entry[name] = value
+        changed += 1
+    return changed
+
+
+def cmd_apply_review(args):
+    folder = Path(args.folder)
+    yaml, data, path = load_batch(folder)
+    if data is None:
+        print(f"No batch.yaml in {folder}.")
+        return 1
+    edits = json.loads(Path(args.edits).read_text())
+    problems = validate_edits(edits, data)
+    if problems:
+        print("STOPPED, batch.yaml not changed:")
+        for problem in problems:
+            print("  -", problem)
+        return 1
+    shutil.copy2(path, path.with_name("batch.yaml.bak"))
+    changed = apply_edits(data, edits)
+    with path.open("w") as fh:
+        yaml.dump(data, fh)
+    print(f"Applied edits to {changed} prints. Previous file kept as batch.yaml.bak.")
+    return 0
+
+
 # ---------------------------------------------------------------- scan
 
 def build_scan_command(device, folder):
@@ -591,6 +736,13 @@ def main(argv=None):
     r = sub.add_parser("review")
     r.add_argument("folder")
     r.set_defaults(fn=cmd_review)
+    cd = sub.add_parser("cards")
+    cd.add_argument("folder")
+    cd.set_defaults(fn=cmd_cards)
+    ar = sub.add_parser("apply-review")
+    ar.add_argument("folder")
+    ar.add_argument("--edits", required=True, help="JSON file of card id to edited fields")
+    ar.set_defaults(fn=cmd_apply_review)
     sc = sub.add_parser("scan")
     sc.add_argument("folder", help="new batch folder, e.g. Raw/b001")
     sc.add_argument("--device", help="scanimage device name")

@@ -4,7 +4,11 @@ version = "0.0.1"
 description = "Command-line tool for digitising old prints."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["numpy", "pillow"]
+dependencies = [
+    "numpy",
+    "pillow",
+    "ruamel-yaml>=0.19.1",
+]
 
 [dependency-groups]
 test = ["pytest", "pytest-cov", "pytest-timeout"]
