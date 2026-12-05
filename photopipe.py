@@ -7,6 +7,8 @@
   scan      Scan a loaded feeder (duplex, 600 dpi) into a new batch folder as
             page_NNNN.jpg. Dry run unless --apply. Device: --device or the
             PHOTOPIPE_SCANNER environment variable.
+  review    Write small, contrast-boosted copies of every back (cropped to the
+            writing) and contact sheets into <folder>/working/review/.
   tone      Black-and-white fronts: analyse a small copy of each NNNN_front.jpg,
             then write three gray candidates to <folder>/working/. Dry run
             unless --apply. Plain levels and gamma, nothing is invented.
@@ -62,6 +64,14 @@ TONE_GAMMA_RANGE = (0.5, 2.0)  # keep the median move gentle
 CLIP_WHITE = 250  # gray level at or above this counts as blown out
 CLIP_BLACK = 5  # gray level at or below this counts as crushed
 CLIP_WARN = 0.05  # warn when more than this fraction is clipped
+TINT_FLAG = 0.06  # mean red minus mean blue (0..1) above this is a tinted print (sepia)
+
+# review: copies for reading the backs
+REVIEW_LONG_SIDE = 1000  # px, long side of a review copy
+REVIEW_INK_DROP = 0.04  # much lower than INK_DROP, to catch faint pencil
+CROP_MARGIN = 0.06  # extra room around the writing, fraction of the crop size
+CROP_TRIM_PCT = 0.5  # ignore this percent of ink pixels at each extreme (dust)
+SHEET_COLS, SHEET_ROWS, SHEET_CELL = 4, 3, 480  # contact sheet grid, cell px
 
 # scan: checks on the pages scanimage wrote.
 DARK_PAGE_MEAN = 0.03  # mean brightness (0..1) below this is an all-black page
@@ -164,7 +174,7 @@ def cmd_pair(args):
 
 # ---------------------------------------------------------------- classify
 
-def ink_mask(small):
+def ink_mask(small, drop_min=INK_DROP):
     """Pixels that are sharply darker than the paper around them.
 
     Closing (max then min) wipes out thin dark strokes, leaving the paper
@@ -181,7 +191,7 @@ def ink_mask(small):
             ImageFilter.MinFilter(CLOSE_K)).filter(ImageFilter.GaussianBlur(4))
         d = (np.asarray(bg, np.float32) - np.asarray(ch, np.float32)) / 255.0
         drop = d if drop is None else np.maximum(drop, d)
-    mask = drop > INK_DROP
+    mask = drop > drop_min
     h, w = mask.shape
     my, mx = int(h * MARGIN), int(w * MARGIN)
     mask[:my], mask[h - my:], mask[:, :mx], mask[:, w - mx:] = 0, 0, 0, 0
@@ -288,6 +298,86 @@ def cmd_classify(args):
         w.writeheader()
         w.writerows(rows)
     print(f"\nWrote {out}")
+    return 0
+
+
+# ---------------------------------------------------------------- review
+
+def flatten_paper(small):
+    """Divide out the paper tone so faint writing gets more contrast.
+
+    The background is estimated like in ink_mask (closing, then a blur). Each
+    channel is divided by its own background, then stretched. Colour is kept.
+    """
+    out = []
+    for ch in small.split():
+        bg = ch.filter(ImageFilter.MaxFilter(CLOSE_K)).filter(
+            ImageFilter.MinFilter(CLOSE_K)).filter(ImageFilter.GaussianBlur(4))
+        ratio = np.asarray(ch, np.float32) / np.maximum(np.asarray(bg, np.float32), 1.0)
+        out.append(np.clip((ratio - 0.55) / 0.45, 0.0, 1.0))
+    return Image.fromarray((np.dstack(out) * 255).astype(np.uint8), "RGB")
+
+
+def writing_box(small):
+    """Box (x0, y0, x1, y1) around the ink of a back, or None if there is none."""
+    mask = ink_mask(small, REVIEW_INK_DROP)
+    ys, xs = np.nonzero(mask)
+    if len(xs) < MIN_SPECK_PX:
+        return None
+    x0, x1 = np.percentile(xs, [CROP_TRIM_PCT, 100 - CROP_TRIM_PCT])
+    y0, y1 = np.percentile(ys, [CROP_TRIM_PCT, 100 - CROP_TRIM_PCT])
+    mx, my = (x1 - x0) * CROP_MARGIN + 10, (y1 - y0) * CROP_MARGIN + 10
+    return (max(0, int(x0 - mx)), max(0, int(y0 - my)),
+            min(small.width, int(x1 + mx)), min(small.height, int(y1 + my)))
+
+
+def review_copy(path):
+    """A flattened copy of a back, cropped to the writing (whole page if none)."""
+    small = load_small(path, REVIEW_LONG_SIDE)
+    box = writing_box(small)
+    flat = flatten_paper(small)
+    return flat.crop(box) if box else flat, box is not None
+
+
+def contact_sheets(copies):
+    """Grids of labelled thumbnails. `copies` is a list of (label, image)."""
+    from PIL import ImageDraw
+    per = SHEET_COLS * SHEET_ROWS
+    sheets = []
+    for start in range(0, len(copies), per):
+        sheet = Image.new("RGB", (SHEET_COLS * SHEET_CELL, SHEET_ROWS * SHEET_CELL),
+                          (255, 255, 255))
+        d = ImageDraw.Draw(sheet)
+        for i, (label, im) in enumerate(copies[start:start + per]):
+            thumb = im.copy()
+            thumb.thumbnail((SHEET_CELL - 8, SHEET_CELL - 28))
+            x, y = (i % SHEET_COLS) * SHEET_CELL, (i // SHEET_COLS) * SHEET_CELL
+            sheet.paste(thumb, (x + 4, y + 24))
+            d.text((x + 6, y + 6), label, fill=(200, 0, 0))
+        sheets.append(sheet)
+    return sheets
+
+
+def cmd_review(args):
+    folder = Path(args.folder)
+    backs = sorted(p for p in folder.iterdir()
+                   if (m := PAIR_RE.match(p.name)) and m.group(2) == "back")
+    if not backs:
+        print(f"No NNNN_back.jpg in {folder}. Run 'pair --apply' first.")
+        return 1
+    out = folder / "working" / "review"
+    out.mkdir(parents=True, exist_ok=True)
+    copies = []
+    for path in backs:
+        im, found = review_copy(path)
+        im.save(out / path.name, quality=90)
+        copies.append((path.name[:4], im))
+        note = "cropped to the writing" if found else "no writing found, whole page"
+        print(f"{path.name}  {note}")
+    for n, sheet in enumerate(contact_sheets(copies), 1):
+        sheet.save(out / f"contact_{n:02d}.jpg", quality=90)
+    print(f"\nWrote {len(copies)} review copies and contact sheets into {out}. "
+          "The scans are untouched.")
     return 0
 
 
@@ -412,10 +502,14 @@ def analyse_tone(path, channel):
     small = channel_image(load_small(path, TONE_LONG_SIDE), channel)
     gray = np.asarray(small)
     white, black = clipped(gray)
+    rgb = np.asarray(load_small(path, TONE_LONG_SIDE), np.float32) / 255.0
+    core = center(rgb[..., 0] - rgb[..., 2])
+    tint = float(core.mean())
     levels = {
         name: tone_levels(gray, lo, hi, mid) for name, (lo, hi, mid) in TONE_CANDIDATES.items()
     }
-    return dict(file=path.name, channel=channel, white=white, black=black, levels=levels)
+    return dict(file=path.name, channel=channel, white=white, black=black,
+                tint=tint, levels=levels)
 
 
 def cmd_tone(args):
@@ -433,7 +527,8 @@ def cmd_tone(args):
         lo, hi, _ = info["levels"]["mild"]
         print(
             f"{info['file']}  {args.channel}  black point {lo:.0f}  white point {hi:.0f}  "
-            f"white-clipped {info['white']:.1%}  black-clipped {info['black']:.1%}"
+            f"white-clipped {info['white']:.1%}  black-clipped {info['black']:.1%}  "
+            f"tint {info['tint']:+.3f}{'  TINTED' if info['tint'] > TINT_FLAG else ''}"
         )
         if info["white"] > CLIP_WARN:
             print(
@@ -451,7 +546,8 @@ def cmd_tone(args):
     out.mkdir(exist_ok=True)
     with (out / "tone_params.csv").open("w", newline="") as fh:
         w = csv.writer(fh)
-        w.writerow(["file", "channel", "candidate", "black_point", "white_point", "gamma"])
+        w.writerow(["file", "channel", "candidate", "black_point", "white_point", "gamma",
+                    "tint"])
         for path, info in zip(fronts, rows, strict=True):
             with Image.open(path) as im:
                 gray = channel_image(im.convert("RGB"), args.channel)
@@ -459,7 +555,8 @@ def cmd_tone(args):
                 fixed = gray.point(levels_lut(lo, hi, gamma))
                 fixed.save(out / f"{path.stem}_{name}.jpg", quality=95)
                 w.writerow(
-                    [path.name, args.channel, name, f"{lo:.1f}", f"{hi:.1f}", f"{gamma:.3f}"]
+                    [path.name, args.channel, name, f"{lo:.1f}", f"{hi:.1f}", f"{gamma:.3f}",
+                     f"{info['tint']:.3f}"]
                 )
     print(
         f"\nWrote {len(fronts) * len(TONE_CANDIDATES)} candidates and tone_params.csv "
@@ -480,6 +577,9 @@ def main(argv=None):
     c.add_argument("folder")
     c.add_argument("--debug", help="write overlay images to this folder")
     c.set_defaults(fn=cmd_classify)
+    r = sub.add_parser("review")
+    r.add_argument("folder")
+    r.set_defaults(fn=cmd_review)
     sc = sub.add_parser("scan")
     sc.add_argument("folder", help="new batch folder, e.g. Raw/b001")
     sc.add_argument("--device", help="scanimage device name")

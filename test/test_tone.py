@@ -129,3 +129,14 @@ def test_tone_channel_option_is_used(tmp_path):
 def test_tone_without_fronts_stops(tmp_path, capsys):
     assert photopipe.main(["tone", str(tmp_path)]) == 1
     assert "No NNNN_front.jpg" in capsys.readouterr().out
+
+
+def test_tone_flags_a_sepia_front_and_not_a_neutral_one(tmp_path, capsys):
+    gray = make_original().convert("RGB")
+    gray.save(tmp_path / "0001_front.jpg", quality=95)
+    sepia = np.asarray(gray, np.float32) * np.array([1.0, 0.85, 0.6], np.float32)
+    Image.fromarray(sepia.astype(np.uint8)).save(tmp_path / "0002_front.jpg", quality=95)
+    assert photopipe.main(["tone", str(tmp_path)]) == 0
+    lines = {ln[:15]: ln for ln in capsys.readouterr().out.splitlines() if "tint" in ln}
+    assert "TINTED" not in lines["0001_front.jpg "]
+    assert "TINTED" in lines["0002_front.jpg "]
