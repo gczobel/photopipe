@@ -5,7 +5,7 @@ sheet-fed scanner. It turns a batch of scans into front and back pairs, finds th
 backs that have writing, and leaves the rest of the work (reading the notes,
 color, dates, import into a photo library) to later steps.
 
-Status: early. Three commands work, the others are planned. See `PROJECT.md`.
+Status: early. Four commands work, the others are planned. See `PROJECT.md`.
 
 ## What it does today
 
@@ -24,6 +24,13 @@ Status: early. Three commands work, the others are planned. See `PROJECT.md`.
   or `review`. It compares each pixel with the paper around it, ignores the blue
   channel because yellowing paper absorbs blue, drops dust by size, and looks for
   clusters of letter-sized marks.
+- `photopipe.py tone <folder> [--channel luma|red|green|blue] [--apply]` is for
+  black-and-white fronts. It measures a small copy of each `NNNN_front.jpg`, sets the
+  black and white points from percentiles, and writes three gray candidates (`mild`,
+  `strong`, `mid`) plus `tone_params.csv` into `<folder>/working/`. Dry run until
+  `--apply`. It warns when highlights are blown out, because levels cannot bring that
+  detail back. Plain levels and gamma, nothing is invented. It runs on every front in
+  the folder, so use it on a batch of black-and-white prints.
 
 Raw scans are only renamed, never rewritten. Nothing is deleted.
 
