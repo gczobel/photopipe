@@ -7,10 +7,14 @@
   scan      Scan a loaded feeder (duplex, 600 dpi) into a new box folder as
             page_NNNN.jpg. Dry run unless --apply. Device: --device or the
             PHOTOPIPE_SCANNER environment variable.
+  tone      Black-and-white fronts: analyse a small copy of each NNNN_front.jpg,
+            then write three gray candidates to <folder>/working/. Dry run
+            unless --apply. Plain levels and gamma, nothing is invented.
 
 Run it as:  python3 -I photopipe.py <command> <folder> [options]
 
-Raw scans are only renamed, never rewritten. Nothing is deleted.
+Raw scans are only renamed, never rewritten. Nothing is deleted. `tone` writes
+copies into working/ and never touches the scans.
 """
 import argparse
 import csv
@@ -44,6 +48,20 @@ SUBSTANTIAL_AREA = 30      # ink px
 NEIGHBOUR_DIST = 90        # px, letters of one word or line sit this close
 MARKED_SCORE = 3           # text-like marks needed to say "marked"
 BLANK_MAX_SUBSTANTIAL = 2  # up to this many lone marks still counts as blank
+
+# tone: analysis runs on a small copy, the levels are then applied to the full scan.
+TONE_LONG_SIDE = 1000  # px, long side of the analysis copy
+TONE_CHANNELS = ("luma", "red", "green", "blue")
+# candidate name -> (low percentile, high percentile, move the median to mid-gray)
+TONE_CANDIDATES = {
+    "mild": (0.5, 99.5, False),
+    "strong": (2.0, 98.0, False),
+    "mid": (0.5, 99.5, True),
+}
+TONE_GAMMA_RANGE = (0.5, 2.0)  # keep the median move gentle
+CLIP_WHITE = 250  # gray level at or above this counts as blown out
+CLIP_BLACK = 5  # gray level at or below this counts as crushed
+CLIP_WARN = 0.05  # warn when more than this fraction is clipped
 
 
 def load_small(path, long_side):
@@ -319,6 +337,105 @@ def cmd_scan(args):
     return 0
 
 
+# ---------------------------------------------------------------- tone
+
+
+def channel_image(im, channel):
+    """One gray image from an RGB image: luma (default) or a single channel."""
+    if channel == "luma":
+        return im.convert("L")
+    return im.getchannel({"red": "R", "green": "G", "blue": "B"}[channel])
+
+
+def tone_levels(gray, low_pct, high_pct, to_mid=False):
+    """Black point, white point and gamma for an 8-bit gray array.
+
+    The points are percentiles, so a few specks of dust or a bright edge do
+    not set them. With to_mid the gamma moves the median of the stretched
+    picture to mid-gray, within TONE_GAMMA_RANGE.
+    """
+    lo, hi = (float(v) for v in np.percentile(gray, [low_pct, high_pct]))
+    gamma = 1.0
+    if to_mid and hi - lo >= 1:
+        m = (float(np.median(gray)) - lo) / (hi - lo)
+        if 0.0 < m < 1.0:
+            gamma = float(np.clip(np.log(0.5) / np.log(m), *TONE_GAMMA_RANGE))
+    return lo, hi, gamma
+
+
+def levels_lut(lo, hi, gamma):
+    """A 256-entry table: stretch lo..hi to 0..255, then apply gamma."""
+    if hi - lo < 1:
+        return list(range(256))
+    x = np.clip((np.arange(256) - lo) / (hi - lo), 0.0, 1.0) ** gamma
+    return [int(v) for v in np.rint(x * 255)]
+
+
+def clipped(gray):
+    """Fractions of pixels at or beyond the white and black clip levels."""
+    return float((gray >= CLIP_WHITE).mean()), float((gray <= CLIP_BLACK).mean())
+
+
+def analyse_tone(path, channel):
+    small = channel_image(load_small(path, TONE_LONG_SIDE), channel)
+    gray = np.asarray(small)
+    white, black = clipped(gray)
+    levels = {
+        name: tone_levels(gray, lo, hi, mid) for name, (lo, hi, mid) in TONE_CANDIDATES.items()
+    }
+    return dict(file=path.name, channel=channel, white=white, black=black, levels=levels)
+
+
+def cmd_tone(args):
+    folder = Path(args.folder)
+    fronts = sorted(
+        p for p in folder.iterdir() if (m := PAIR_RE.match(p.name)) and m.group(2) == "front"
+    )
+    if not fronts:
+        print(f"No NNNN_front.jpg in {folder}. Run 'pair --apply' first.")
+        return 1
+    rows = []
+    for path in fronts:
+        info = analyse_tone(path, args.channel)
+        rows.append(info)
+        lo, hi, _ = info["levels"]["mild"]
+        print(
+            f"{info['file']}  {args.channel}  black point {lo:.0f}  white point {hi:.0f}  "
+            f"white-clipped {info['white']:.1%}  black-clipped {info['black']:.1%}"
+        )
+        if info["white"] > CLIP_WARN:
+            print(
+                "    Highlights are blown out. Levels cannot bring that detail back; "
+                "a rescan with less exposure can."
+            )
+    if not args.apply:
+        print(
+            f"\nDry run: {len(fronts)} fronts. Add --apply to write "
+            f"{len(TONE_CANDIDATES)} candidates each into {folder / 'working'}."
+        )
+        return 0
+
+    out = folder / "working"
+    out.mkdir(exist_ok=True)
+    with (out / "tone_params.csv").open("w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["file", "channel", "candidate", "black_point", "white_point", "gamma"])
+        for path, info in zip(fronts, rows, strict=True):
+            with Image.open(path) as im:
+                gray = channel_image(im.convert("RGB"), args.channel)
+            for name, (lo, hi, gamma) in info["levels"].items():
+                fixed = gray.point(levels_lut(lo, hi, gamma))
+                fixed.save(out / f"{path.stem}_{name}.jpg", quality=95)
+                w.writerow(
+                    [path.name, args.channel, name, f"{lo:.1f}", f"{hi:.1f}", f"{gamma:.3f}"]
+                )
+    print(
+        f"\nWrote {len(fronts) * len(TONE_CANDIDATES)} candidates and tone_params.csv "
+        f"into {out}. The scans are untouched."
+    )
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -336,6 +453,12 @@ def main(argv=None):
     sc.add_argument("--device", help="scanimage device name")
     sc.add_argument("--apply", action="store_true")
     sc.set_defaults(fn=cmd_scan)
+    t = sub.add_parser("tone")
+    t.add_argument("folder")
+    t.add_argument("--channel", choices=TONE_CHANNELS, default="luma",
+                   help="gray source: luma (default) or one color channel")
+    t.add_argument("--apply", action="store_true")
+    t.set_defaults(fn=cmd_tone)
     args = ap.parse_args(argv)
     return args.fn(args)
 
