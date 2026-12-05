@@ -48,6 +48,8 @@ MIN_SPECK_PX = 12          # smaller components are dust
 SUBSTANTIAL_SIDE = 18      # px, a mark this long on one side can be a letter
 SUBSTANTIAL_AREA = 30      # ink px
 NEIGHBOUR_DIST = 90        # px, letters of one word or line sit this close
+FAINT_INK_DROP = 0.05      # second pass for faint pencil, only on backs judged blank
+FAINT_MIN_SCORE = 3        # text-like marks needed in the second pass
 MARKED_SCORE = 3           # text-like marks needed to say "marked"
 BLANK_MAX_SUBSTANTIAL = 2  # up to this many lone marks still counts as blank
 
@@ -265,6 +267,14 @@ def judge(mask):
 def classify_back(path, debug_dir=None):
     small = load_small(path, WORK_LONG_SIDE)
     stats, comps = judge(ink_mask(small))
+    stats["faint"] = False
+    if stats["verdict"] == "blank":
+        # Second look with a much lower threshold, for faint pencil. A back that
+        # only shows writing here is never "blank": the owner must look at it.
+        faint_stats, faint_comps = judge(ink_mask(small, FAINT_INK_DROP))
+        if faint_stats["text_score"] >= FAINT_MIN_SCORE:
+            stats = dict(faint_stats, verdict="review", faint=True)
+            comps = faint_comps
     if debug_dir:
         from PIL import ImageDraw
         dbg = small.copy()
@@ -291,7 +301,8 @@ def cmd_classify(args):
     for r in rows:
         print(f"{r['file']}  {r['verdict']:7} score={r['text_score']:3} "
               f"substantial={r['substantial']:3} components={r['components']:3} "
-              f"specks={r['specks']:3} ink_frac={r['ink_frac']}")
+              f"specks={r['specks']:3} ink_frac={r['ink_frac']}"
+              f"{'  FAINT writing' if r['faint'] else ''}")
     out = folder / "backs.csv"
     with out.open("w", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=list(rows[0]))
