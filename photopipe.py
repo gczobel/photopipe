@@ -4,7 +4,7 @@
   pair      Turn page_0001.jpg ... from a duplex batch into NNNN_front.jpg /
             NNNN_back.jpg pairs and write manifest.csv. Dry run unless --apply.
   classify  Look at every NNNN_back.jpg and decide: blank, marked or review.
-  scan      Scan a loaded feeder (duplex, 600 dpi) into a new box folder as
+  scan      Scan a loaded feeder (duplex, 600 dpi) into a new batch folder as
             page_NNNN.jpg. Dry run unless --apply. Device: --device or the
             PHOTOPIPE_SCANNER environment variable.
   tone      Black-and-white fronts: analyse a small copy of each NNNN_front.jpg,
@@ -294,7 +294,7 @@ def cmd_classify(args):
 # ---------------------------------------------------------------- scan
 
 def build_scan_command(device, folder):
-    """The scanimage command for one box. Settings are in PROJECT.md.
+    """The scanimage command for one batch. Settings are in PROJECT.md.
 
     No blank-page skipping on purpose: it breaks the front/back pairing.
     """
@@ -338,7 +338,7 @@ def cmd_scan(args):
         return 1
     if folder.is_dir() and any(PAGE_RE.match(p.name) or PAIR_RE.match(p.name)
                                for p in folder.iterdir()):
-        print(f"{folder} already has scans. Use a new folder for a new box; "
+        print(f"{folder} already has scans. Use a new folder for a new batch; "
               "nothing was scanned.")
         return 1
     cmd = build_scan_command(device, folder)
@@ -481,7 +481,7 @@ def main(argv=None):
     c.add_argument("--debug", help="write overlay images to this folder")
     c.set_defaults(fn=cmd_classify)
     sc = sub.add_parser("scan")
-    sc.add_argument("folder", help="new box folder, e.g. Raw/box_01")
+    sc.add_argument("folder", help="new batch folder, e.g. Raw/b001")
     sc.add_argument("--device", help="scanimage device name")
     sc.add_argument("--apply", action="store_true")
     sc.set_defaults(fn=cmd_scan)

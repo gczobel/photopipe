@@ -5,8 +5,8 @@ description: Run one batch of old prints through photopipe: batch note, scan, pa
 
 # Run one batch through photopipe
 
-Read `PROJECT.md` first. It holds the rules and the reasons. This skill only
-sequences the work and says where to stop. A batch is about 50 prints scanned in one
+Read `PROJECT.md` first. It holds the rules and the reasons. This skill is the only
+place the steps are written. It sequences the work and says where to stop. A batch is about 50 prints scanned in one
 session. It is not a physical box.
 
 ## Configuration, never hard-coded
@@ -15,12 +15,12 @@ Nothing private lives in this repo. Take locations from the user or the environm
 
 - **Batch folder**: where the scans go, for example `<private-root>/Raw/<batch>/`.
   Ask the user for it if you do not already know it. Never invent a path.
+  Scan settings are in `build_scan_command` in `photopipe.py`.
 - **Scanner**: `PHOTOPIPE_SCANNER` or `--device`. `scanimage -L` lists devices.
 - **Transcription guide** (optional): a private file with names, places and spelling
-  conventions. Ask the user where it is. Read it for context. Never copy any of its
+  conventions. Ask for its location in step 0 and read it before step 4, so names on
+  the backs can be resolved. Never copy any of its
   contents into this repo, a commit, an issue or a PR.
-
-Run commands as `python3 -I photopipe.py <command> <folder>`.
 
 ## Steps
 
@@ -28,8 +28,8 @@ Run commands as `python3 -I photopipe.py <command> <folder>`.
    Ask the user, in one message, for any of: the batch id (default: next number), the
    rough era, place, event, the origin in free text (a box number if they have one),
    whether the whole batch is black and white (`default_tone: bw`, otherwise
-   `color`), and whether fronts carry printed date imprints (`read-imprints: auto`,
-   default off). Every item can be skipped. Write the answers at the top of
+   `color`), whether fronts carry printed date imprints (`read-imprints: auto`,
+   default off), and where the transcription guide is. Every item can be skipped. Write the answers at the top of
    `batch.yaml` in the batch folder (format below). Never ask for family names here.
 
 1. **Scan** (a human loads the feeder).
@@ -37,23 +37,28 @@ Run commands as `python3 -I photopipe.py <command> <folder>`.
    say it is loaded. Prints go in with the top edge down. Always scan in Color, also
    for black-and-white prints. The tone is handled later.
    Run `scan <batch>` and show the dry run. After they confirm, run it with `--apply`.
-   "Document feeder out of documents" at the end is normal.
+   "Document feeder out of documents" at the end is normal. `scan` refuses a folder
+   that already has scans and warns about almost-black or odd-sized pages (a misfeed).
+   If a print was left in the feeder, scan it into a scratch folder, check it, then
+   copy the pages in under the next page numbers. Never scan into a folder that has
+   pages.
 
 2. **Pair.**
    Run `pair <batch>` (dry run) and show the result. If it says STOPPED, report the
    reasons and stop. Do not work around them. Add `--apply` only for a clean dry run.
+   Either side may come first from the feeder, so do not assume an order.
    `pair --apply` is the only step that renames raw scans. Until the planned naming
    (`b014-p007-f`) is built, ids are the numbers `pair` writes.
 
 3. **Classify.**
    Run `classify <batch>`. Report how many backs are `blank`, `marked` and `review`.
-   Blank backs go into a subfolder and are never deleted. Ask the user to spot-check
-   some of them, because faint pencil can look like dirt.
+   The tool only reports; it moves and deletes nothing. `blank` is a guess, and it has
+   missed faint pencil and ink before, so step 4 looks at every back.
 
 4. **Read the backs and propose.**
-   Look at each `marked` and `review` back image yourself. Do not use OCR. Add one
-   entry per print to `batch.yaml`. Prints with a blank back get an entry too, so the
-   user can still give them a date and event. For those, look at the front only.
+   Look at every back image yourself, the `blank` ones too. Do not use OCR. Add one
+   entry per print to `batch.yaml`, including prints whose back is really blank, so
+   the user can still give them a date and event.
 
    - Copy text exactly as written. Do not correct, translate or complete it.
    - Flag every doubt in `needs_check` (illegible word, guessed letter, unclear
@@ -61,7 +66,8 @@ Run commands as `python3 -I photopipe.py <command> <folder>`.
    - `read_by` says who read it, for example `claude`.
    - Dates follow rule 4 in `PROJECT.md`. Give the value, the precision (`day`,
      `month`, `year`, `decade`), the source and a note with the evidence. Sources:
-     `back`, `imprint`, `owner`, `batch`, `inferred`. A date you work out from the
+     `back`, `imprint`, `owner`, `batch`, `inferred`. `date_bound` says `exact`
+     (default), `circa`, `not-after` ("or earlier") or `not-before`. A date you work out from the
      picture is `inferred`, and an `inferred` or `batch` date is always listed in
      `needs_check`. If no source gives a date, leave it empty. Never present a guess
      as read from the back.
@@ -75,7 +81,11 @@ Run commands as `python3 -I photopipe.py <command> <folder>`.
      color. List sepia and strongly yellowed prints in `needs_check`, because the user
      chooses whether the tint stays. When unset, the batch `default_tone` applies.
 
-5. **Tone check** (optional, only for black-and-white fronts).
+5. **Review with the user.**
+   Keep a list of what the user has already answered, and ask only about what is
+   still open, once, in one message. Never repeat a question that has an answer.
+
+6. **Tone check** (optional, only for black-and-white fronts).
    Ask the user whether this batch, or some prints in it, are black and white. The
    `tone` command runs on every front in the folder, so use it only on a batch of
    black-and-white prints (or a folder holding just those fronts).
@@ -83,11 +93,12 @@ Run commands as `python3 -I photopipe.py <command> <folder>`.
    highlights: levels cannot bring that detail back, and the user may want to rescan
    it with less exposure. After they confirm, run it with `--apply`, then look at the
    three candidates in `<batch>/working/` (`mild`, `strong`, `mid`) for a few prints
-   and recommend one, or let the user choose. Say plainly if a print still has a
+   and recommend one, or let the user choose. Record the choice in the print's
+   `tone_candidate` field (`mild`, `strong` or `mid`), not in a comment. Say plainly if a print still has a
    local problem, such as one washed-out corner, because `tone` only does global
    levels and cannot fix that. Nothing is invented. The scans are never touched.
 
-6. **Stop.**
+7. **Stop.**
    Report counts, how many entries have `needs_check`, and what needs the user. The
    user reviews `batch.yaml` next (a review page is planned). Rotation, the color fix,
    local repairs and filing into `year/event` are not built yet. The next batch does
@@ -114,19 +125,13 @@ prints:
     date: "1974-08"
     date_precision: month
     date_source: back
+    date_bound: exact      # or circa, not-after, not-before
     date_note: ""
     event: trip
     event_note: ""
     tone: bw
+    tone_candidate: ""     # mild, strong or mid, after the tone check
     read_by: claude
     needs_check:
       - "second letter of the place name unclear"
 ```
-
-## Privacy
-
-- Scans, `batch.yaml`, `manifest.csv`, `backs.csv`, the transcription guide and
-  anything that identifies the owner's family stay out of git. Check
-  `git diff --staged` before any commit.
-- Never put a real print, a name from a print, or a private path in a test, an issue
-  or a commit message. Tests use images generated in code.

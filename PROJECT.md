@@ -36,6 +36,10 @@ still planned and comes after filing.
 
    Precision is `day`, `month`, `year` or `decade`. No source gives a date means the
    date stays empty.
+
+   `date_bound` says how firm the value is: `exact` (default), `circa`, `not-after`
+   ("or earlier") or `not-before`. Reason: the owner often knows only "about 1975"
+   or "no later than 1980", and a decade cannot say that.
 5. Do not build what the photo library already does. No custom database, no face
    tagging.
 6. After batch 1, decide whether to scale up, based on the minutes and tokens that
@@ -43,48 +47,30 @@ still planned and comes after filing.
 
 ## How a batch goes through
 
-Who does it: **you** (the owner), **auto** (the tool), **Claude**.
+The steps live in one place: `.claude/skills/photopipe-batch/SKILL.md`. This file keeps
+the rules and the reasons behind them. The order is: batch note, scan, pair, classify,
+read and propose, review, tone and image fixes, file.
 
-1. **Choose** (you). Pick about 50 prints. Optionally write the batch note: era, place, event,
-   origin (free text, a box number if there is one), and a default tone (`color` or
-   `bw`).
-2. **Scan** (you load the feeder, then auto). `photopipe.py scan` wraps `scanimage`
-   into `Raw/<batch>/`. Settings: 600 dpi, Color, Auto Detect, duplex, JPEG,
-   double-feed detection Thin, no blank-page skipping (it breaks the pairing). Feed
-   the prints with the top edge down. Always Color, also for black-and-white prints
-   (see Dropped ideas).
-3. **Pair** (auto). `photopipe.py pair --apply`. The scanner sends the back first,
-   then the front. The script decides which side is the photo and names the files.
-   Planned naming: `b014-p007-f` and `b014-p007-b` (batch, print, side).
-4. **Classify** (auto, you spot-check). `photopipe.py classify`. Each back is
-   `blank`, `marked` or `review`. Blank backs get moved into a subfolder, not
-   deleted. Spot-check some of the blank pile, because faint pencil can look like
-   dirt.
-5. **Read** (Claude). Claude reads the marked and review backs from the images, with
-   no OCR, and writes `batch.yaml` with one entry per print: `back_text`, `date`
-   (value, precision, source, note), `event`, `tone`, `read_by` and `needs_check`.
-   Claude also proposes a date, event and tone for each print, using the back, any
-   printed date, the batch note and the picture. Names and places come from a
-   private `transcription-guide.md` outside this repo.
-6. **Review** (you). Go through `batch.yaml`, mostly the `needs_check` items. Fix
-   the readings, confirm or correct dates, name the events. A review page with
-   thumbnails that enlarge is planned for later.
-7. **Fix the image** (partly built). Rotation, and color on copies. Color prints
-   get a per-channel levels stretch, tuned on real prints (not built). For black and
-   white, `photopipe.py tone` is built: it analyses a small copy, then writes three
-   gray candidates (`mild`, `strong`, `mid`) into `working/` and you pick one. It
-   uses luma unless you pass `--channel`, and it only does global levels and gamma,
-   so a local problem such as one washed-out corner stays. `tone: bw-keep-tint` only
-   rotates and adjusts contrast (not built).
-8. **File** (auto, not built). The finished JPEG goes to `<year>/<event>/`, with the
-   exact date and the transcription in a sidecar next to it. Only the best known
-   precision names the folder: `1987/`, or `1960s/` when only the decade is known.
-   Dates that are unknown go to `undated/`, and a dated print without an event goes
-   to `<year>/general/`. Placement happens once, after review. Filenames keep the
-   stable id, `b014-p007.jpg`.
+Reasons that are easy to lose:
 
-The batch and its sidecars are plain YAML, edited by hand in step 6. Dates are
-quoted, so `1987` and `1980s` stay text.
+- Always scan in Color, also black-and-white prints. Old prints are yellowed or toned,
+  so Color keeps the information and the gray conversion is chosen per print later.
+  Blank-page skipping is off because it breaks the front/back pairing.
+- Which side comes first from the feeder varies, so `pair` decides the photo side from
+  the pictures, not from the order.
+- Claude reads the backs from the images, with no OCR (see Dropped ideas), and
+  proposes the date, event and tone. The owner reviews. Names and places come from a
+  private `transcription-guide.md` outside this repo.
+- Tone: `tone` only does global levels and gamma, so a local problem such as one
+  washed-out corner stays. Color prints get a per-channel levels stretch tuned on
+  real prints (not built).
+- Filing happens once, after review. The finished JPEG goes to `<year>/<event>/`
+  with the exact date and the transcription in a sidecar. Only the best known
+  precision names the folder: `1987/`, or `1960s/` when only the decade is known.
+  Unknown dates go to `undated/`, a dated print without an event to
+  `<year>/general/`. Filenames keep the stable id, `b014-p007.jpg`.
+- The batch and its sidecars are plain YAML. Dates are quoted, so `1987` and `1980s`
+  stay text.
 
 ## Date imprints on fronts (optional, per batch)
 
@@ -116,7 +102,7 @@ usually in a bottom corner.
 
 ## Not built yet
 
-Batch note and `batch.yaml` (the skill and tool still use `box` and `notes.csv`),
+Reading and writing `batch.yaml` in the tool (the skill writes it by hand today),
 the print naming above, rotation, the color fix, the `bw-keep-tint` tone, reading
 `tone` from `batch.yaml`, local repairs (a washed-out area), crop-to-the-writing for
 reading, imprint detection, the filing step, the review page, and the library import.
