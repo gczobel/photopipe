@@ -1,0 +1,103 @@
+"""Tests for `cards` and `apply-review`. Synthetic data only."""
+
+import json
+
+import pytest
+from PIL import Image
+
+import photopipe
+
+BATCH = """\
+# a hand-written comment that must survive
+batch: b001
+era: "1970s"
+prints:
+  - id: "0001"
+    back_text: |
+      line one
+      line two
+    date: "1974-08"
+    date_precision: month
+    date_source: back
+    tone: bw   # keep this comment
+    needs_check:
+      - "unclear word"
+  - id: "0002"
+    back_text: ""
+    date: ""
+    needs_check: []
+"""
+
+
+@pytest.fixture
+def batch(tmp_path):
+    (tmp_path / "batch.yaml").write_text(BATCH)
+    for n in ("0001", "0002"):
+        Image.new("RGB", (400, 300), (200, 190, 170)).save(tmp_path / f"{n}_back.jpg")
+        Image.new("RGB", (400, 300), (60, 70, 80)).save(tmp_path / f"{n}_front.jpg")
+    return tmp_path
+
+
+def write_edits(folder, edits):
+    path = folder / "edits.json"
+    path.write_text(json.dumps(edits))
+    return str(path)
+
+
+def test_cards_use_the_batch_qualified_id_and_write_images(batch):
+    assert photopipe.main(["cards", str(batch)]) == 0
+    out = batch / "working" / "cards"
+    data = json.loads((out / "cards.json").read_text())
+    assert data["meta"]["batch"] == "b001"
+    assert [c["id"] for c in data["cards"]] == ["b001-0001", "b001-0002"]
+    assert data["cards"][0]["needs_check"] == ["unclear word"]
+    assert (out / "b001-0001_back.jpg").exists()
+    assert (out / "b001-0001_front.jpg").exists()
+
+
+def test_cards_need_a_batch_yaml(tmp_path):
+    assert photopipe.main(["cards", str(tmp_path)]) == 1
+
+
+def test_apply_changes_fields_and_keeps_comments(batch):
+    edits = write_edits(batch, {"b001-0001": {"date": "1975", "place": "Haifa",
+                                              "note": "free note"}})
+    assert photopipe.main(["apply-review", str(batch), "--edits", edits]) == 0
+    text = (batch / "batch.yaml").read_text()
+    assert "# a hand-written comment that must survive" in text
+    assert "# keep this comment" in text
+    assert 'date: "1975"' in text
+    assert "date_source: owner" in text
+    assert "place: Haifa" in text
+    assert (batch / "batch.yaml.bak").read_text() == BATCH
+
+
+def test_apply_back_text_keeps_a_block_and_marks_the_reader(batch):
+    edits = write_edits(batch, {"b001-0002": {"back_text": "new\ntext"}})
+    assert photopipe.main(["apply-review", str(batch), "--edits", edits]) == 0
+    text = (batch / "batch.yaml").read_text()
+    assert "back_text: |" in text
+    assert "read_by: owner" in text
+
+
+def test_confirmed_clears_needs_check(batch):
+    edits = write_edits(batch, {"b001-0001": {"confirmed": True}})
+    assert photopipe.main(["apply-review", str(batch), "--edits", edits]) == 0
+    assert "unclear word" not in (batch / "batch.yaml").read_text()
+
+
+@pytest.mark.parametrize("edits", [
+    {"b001-0099": {"note": "x"}},
+    {"0001": {"note": "x"}},
+    {"b001-0001": {"colour": "x"}},
+    {"b001-0001": {"date": "last summer"}},
+    {"b001-0001": {"date_bound": "maybe"}},
+    {"b001-0001": {"note": 5}},
+])
+def test_a_bad_edit_stops_everything_and_changes_nothing(batch, edits, capsys):
+    good = {"b001-0002": {"note": "fine"}}
+    path = write_edits(batch, {**good, **edits})
+    assert photopipe.main(["apply-review", str(batch), "--edits", path]) == 1
+    assert "STOPPED" in capsys.readouterr().out
+    assert (batch / "batch.yaml").read_text() == BATCH
+    assert not (batch / "batch.yaml.bak").exists()

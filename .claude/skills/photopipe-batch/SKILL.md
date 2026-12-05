@@ -81,9 +81,36 @@ Nothing private lives in this repo. Take locations from the user or the environm
      color. List sepia and strongly yellowed prints in `needs_check`, because the user
      chooses whether the tint stays. When unset, the batch `default_tone` applies.
 
-5. **Review with the user.**
-   Keep a list of what the user has already answered, and ask only about what is
-   still open, once, in one message. Never repeat a question that has an answer.
+5. **Review in the artifact page** (the owner answers there, not in the chat).
+   Language: use the language the user is writing in, English (`en`) or Spanish
+   (`es`). Write every note you add (`needs_check`, `date_note`, `event_note`) in it.
+   Text copied from a back stays as written.
+
+   1. Run `cards <batch>`. It writes `<batch>/working/cards/`: `cards.json` and one small
+      cropped back and one front per print, named with the batch-qualified id
+      (`b001-0007`). The ids restart at 1 in every batch, so always use the qualified one.
+   2. Publish `review/page.html` from this repo with `publish_files` (title: the batch id
+      plus a word for the page, in the user's language) if there is no review artifact for
+      this batch yet, then `declare_capabilities` with `{"db": {}, "user": {}, "assets": {}}`.
+      For a later round, reuse the same artifact.
+   3. Upload the images with `upload_asset` (10 files a call). With `db_write` (50 ops a
+      call) write `batch/meta` (`lang`, `title` = the batch id and its name, `batch`,
+      `origin`, `era`, `place`, `event`), one `cards/<id>` per card (the card from
+      `cards.json` plus `order`, `back_url`, `front_url` = `/_blob/<id>`) and
+      `status/review` = `{"state": "open"}`. Never put private text in the artifact title.
+   4. Tell the user the link and that the page saves as they type and has a button
+      "Done". Do not ask the questions in the chat. Put every open question in the
+      cards (`needs_check`) so the page asks it once.
+   5. Wait. This session is not woken by a database write, so check `status/review`
+      (`db_get`) every 1 to 2 minutes with `ScheduleWakeup`, or when the user says they
+      are done. Stop waiting after the user answers in the chat instead.
+   6. When the state is `done`, read `edits` with `db_query` and save a JSON object of
+      document id to document data in `<batch>/working/cards/edits.json`. Run
+      `apply-review <batch> --edits <that file>`. If it says STOPPED, show the reasons and
+      fix the data, never `batch.yaml` by hand. Report how many prints changed and carry on.
+
+   Keep a list of what the user has already answered, and never ask it again. Anything
+   still open goes into the next round of cards, once.
 
 6. **Tone check** (optional, only for black-and-white fronts).
    Ask the user whether this batch, or some prints in it, are black and white. The
@@ -129,6 +156,8 @@ prints:
     date_note: ""
     event: trip
     event_note: ""
+    place: ""
+    note: ""               # free note by the owner
     tone: bw
     tone_candidate: ""     # mild, strong or mid, after the tone check
     read_by: claude
