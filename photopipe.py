@@ -10,9 +10,12 @@
   review    Write small, contrast-boosted copies of every back (cropped to the
             writing) and contact sheets into <folder>/working/review/.
   cards     Read batch.yaml and write working/cards/: small front and back images
+            (turned by each print's `rotation`)
             and cards.json, the data for the interactive review page.
   apply-review  Apply the owner's edits (a JSON file from the review page) to
             batch.yaml. Checks everything first, keeps batch.yaml.bak.
+  rotate    Guess how far each front must turn to stand upright and record it as
+            `rotation` in batch.yaml, marked as a guess. Dry run unless --apply.
   tone      Black-and-white fronts: analyse a small copy of each NNNN_front.jpg,
             then write three gray candidates to <folder>/working/. Dry run
             unless --apply. Plain levels and gamma, nothing is invented.
@@ -613,6 +616,77 @@ def cmd_apply_review(args):
     return 0
 
 
+# ---------------------------------------------------------------- rotate
+
+ROTATE_LONG_SIDE = 600  # px, long side of the analysis copy
+IMPRINT_BAND = 0.15  # fraction of the print, from each edge, searched for an imprint
+IMPRINT_MIN_PX = 40  # orange pixels needed in a band before it counts as a signal
+IMPRINT_DOMINANCE = 2.0  # the best edge needs this many times the next one
+# The edge where the imprint sits is the bottom of the upright print. Turning the scan
+# clockwise by this many degrees moves that edge to the bottom.
+IMPRINT_EDGE_ROTATION = {"bottom": 0, "right": 90, "top": 180, "left": 270}
+DEFAULT_ROTATION = 180  # prints are fed top edge down
+
+
+def imprint_edge(path):
+    """The edge of a front (as scanned) that carries an orange or yellow imprint, or None."""
+    a = np.asarray(load_small(path, ROTATE_LONG_SIDE)).astype(int)
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    orange = (r > 170) & (r - b > 90) & (g > 60) & (r - g > 15) & (g - b > 25)
+    h, w = orange.shape
+    bh, bw = max(1, int(h * IMPRINT_BAND)), max(1, int(w * IMPRINT_BAND))
+    bands = {"top": orange[:bh], "bottom": orange[-bh:],
+             "left": orange[:, :bw], "right": orange[:, -bw:]}
+    counts = sorted(((int(m.sum()), k) for k, m in bands.items()), reverse=True)
+    (best, edge), (second, _) = counts[0], counts[1]
+    if best < IMPRINT_MIN_PX or best < IMPRINT_DOMINANCE * second:
+        return None
+    return edge
+
+
+def guess_rotation(path):
+    """(degrees clockwise, note) for one front. Always a guess, never a fact."""
+    edge = imprint_edge(path)
+    if edge:
+        return IMPRINT_EDGE_ROTATION[edge], f"guess: date imprint found on the {edge} edge"
+    return DEFAULT_ROTATION, "guess: no signal, prints are fed top edge down"
+
+
+def cmd_rotate(args):
+    folder = Path(args.folder)
+    yaml, data, path = load_batch(folder)
+    if data is None or not data.get("prints"):
+        print(f"No prints in {path}. Write batch.yaml first (see the skill).")
+        return 1
+    todo = []
+    for entry in data["prints"]:
+        front = folder / f"{entry['id']}_front.jpg"
+        has_value = entry.get("rotation") not in (None, "")
+        if not front.exists():
+            print(f"{entry['id']}: no front, skipped")
+        elif entry.get("rotation_source") == "owner" or (has_value and not args.redo):
+            print(f"{entry['id']}: rotation {entry.get('rotation')} already set, kept")
+        else:
+            todo.append((entry, *guess_rotation(front)))
+    for entry, deg, note in todo:
+        print(f"{entry['id']}: rotation {deg}  ({note})")
+    if not args.apply:
+        print(f"\nDry run: {len(todo)} guesses, batch.yaml not changed. "
+              "Add --apply to record them.")
+        return 0
+    if todo:
+        shutil.copy2(path, path.with_name("batch.yaml.bak"))
+        for entry, deg, note in todo:
+            entry["rotation"] = deg
+            entry["rotation_source"] = "guess"
+            entry["rotation_note"] = note
+        with path.open("w") as fh:
+            yaml.dump(data, fh)
+    print(f"\nRecorded {len(todo)} rotation guesses in {path} (previous file: batch.yaml.bak). "
+          "They are guesses: the owner confirms them in the review. Scans untouched.")
+    return 0
+
+
 # ---------------------------------------------------------------- scan
 
 def build_scan_command(device, folder, start=1):
@@ -842,6 +916,12 @@ def main(argv=None):
     ar.add_argument("folder")
     ar.add_argument("--edits", required=True, help="JSON file of card id to edited fields")
     ar.set_defaults(fn=cmd_apply_review)
+    ro = sub.add_parser("rotate")
+    ro.add_argument("folder")
+    ro.add_argument("--redo", action="store_true",
+                    help="replace earlier guesses (a value the owner set is always kept)")
+    ro.add_argument("--apply", action="store_true")
+    ro.set_defaults(fn=cmd_rotate)
     sc = sub.add_parser("scan")
     sc.add_argument("folder", help="new batch folder, e.g. Raw/b001")
     sc.add_argument("--device", help="scanimage device name")
