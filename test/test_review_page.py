@@ -191,3 +191,27 @@ def test_a_bad_rotation_stops_everything(batch, value):
     path = write_edits(batch, {"b001-0001": {"rotation": value}})
     assert photopipe.main(["apply-review", str(batch), "--edits", path]) == 1
     assert (batch / "batch.yaml").read_text() == BATCH
+
+
+def test_cards_write_a_publish_plan_with_url_placeholders(batch):
+    assert photopipe.main(["cards", str(batch)]) == 0
+    out = batch / "working" / "cards"
+    plan = json.loads((out / "publish-plan.json").read_text())
+    uploads = [f for group in plan["uploads"] for f in group]
+    assert sorted(f["name"] for f in uploads) == [
+        "b001-0001_back.jpg", "b001-0001_front.jpg", "b001-0002_back.jpg", "b001-0002_front.jpg"]
+    assert all((out / f["name"]).exists() and f["path"] == str(out / f["name"]) for f in uploads)
+    docs = [d for group in plan["documents"] for d in group]
+    assert [d["path"] for d in docs] == [
+        "batch/meta", "cards/b001-0001", "cards/b001-0002", "status/review"]
+    card = docs[1]["data"]
+    assert card["back_url"] == "{{url:b001-0001_back.jpg}}" and card["order"] == 1
+    assert "back_image" not in card and docs[-1]["data"] == {"state": "open"}
+
+
+def test_a_publish_plan_splits_uploads_by_ten_and_documents_by_fifty():
+    cards = [{"id": f"b001-{n:04d}", "front_image": f"b001-{n:04d}_front.jpg",
+              "back_image": f"b001-{n:04d}_back.jpg"} for n in range(1, 61)]
+    plan = photopipe.build_publish_plan("/x", {"batch": "b001"}, cards)
+    assert [len(g) for g in plan["uploads"]] == [10] * 12
+    assert [len(g) for g in plan["documents"]] == [50, 12]

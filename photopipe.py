@@ -11,7 +11,8 @@
             writing) and contact sheets into <folder>/working/review/.
   cards     Read batch.yaml and write working/cards/: small front and back images
             (turned by each print's `rotation`)
-            and cards.json, the data for the interactive review page.
+            and cards.json, the data for the interactive review page, and
+            publish-plan.json, the uploads and documents to publish it.
   apply-review  Apply the owner's edits (a JSON file from the review page) to
             batch.yaml. Checks everything first, keeps batch.yaml.bak.
   rotate    Guess how far each front must turn to stand upright and record it as
@@ -482,6 +483,45 @@ def print_card_id(batch_data, entry):
     return f"{batch_data.get('batch', 'batch')}-{entry['id']}"
 
 
+PLAN_UPLOADS_PER_CALL = 10  # upload_asset takes this many files a call
+PLAN_WRITES_PER_CALL = 50  # db_write takes this many documents a call
+
+
+def build_publish_plan(cards_dir, meta, cards):
+    """The uploads and documents the review artifact needs, with URLs left to fill in.
+
+    Every `{{url:NAME}}` is the /_blob/<id> that upload_asset returns for the file NAME.
+    """
+    def ph(name):
+        return "{{url:" + name + "}}"
+
+    names, docs = [], []
+    for order, card in enumerate(cards, 1):
+        data = {k: v for k, v in card.items()
+                if k not in ("front_image", "back_image", "tone_options")}
+        data["order"] = order
+        for side in ("back", "front"):
+            if card.get(f"{side}_image"):
+                names.append(card[f"{side}_image"])
+                data[f"{side}_url"] = ph(card[f"{side}_image"])
+        if card.get("tone_options"):
+            data["tone_urls"] = {k: ph(v) for k, v in card["tone_options"].items()}
+            names.extend(card["tone_options"].values())
+        docs.append({"path": f"cards/{card['id']}", "data": data})
+    title = f"FILL: {meta.get('batch', '')} and a word"
+    first = {"path": "batch/meta", "data": {"lang": "FILL: en or es", "title": title, **meta}}
+    docs = [first, *docs, {"path": "status/review", "data": {"state": "open"}}]
+    files = [{"path": str(Path(cards_dir) / n), "name": n} for n in names]
+    n_up, n_wr = PLAN_UPLOADS_PER_CALL, PLAN_WRITES_PER_CALL
+    return {
+        "how": "Upload each group with upload_asset, replace every {{url:NAME}} in documents "
+               "with the /_blob/<id> returned for NAME, then write each group of documents "
+               "with db_write. Fill the two FILL values in batch/meta.",
+        "uploads": [files[i:i + n_up] for i in range(0, len(files), n_up)],
+        "documents": [docs[i:i + n_wr] for i in range(0, len(docs), n_wr)],
+    }
+
+
 def cmd_cards(args):
     folder = Path(args.folder)
     yaml, data, path = load_batch(folder)
@@ -536,6 +576,8 @@ def cmd_cards(args):
                 card[f"{side}_image"] = f"{cid}_{side}.jpg"
         cards.append(card)
     (out / "cards.json").write_text(json.dumps({"meta": meta, "cards": cards}, indent=1))
+    (out / "publish-plan.json").write_text(
+        json.dumps(build_publish_plan(out, meta, cards), indent=1))
     if sized:  # only ever adds a missing size_cm; keeps the comments in the file
         shutil.copy2(path, path.with_name("batch.yaml.bak"))
         with path.open("w") as fh:
