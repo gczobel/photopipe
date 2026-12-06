@@ -412,7 +412,8 @@ EDIT_ENUMS = {
 EDIT_TEXT = {"back_text", "date", "date_note", "event", "event_note", "place", "note"}
 EDIT_FIELDS = EDIT_TEXT | set(EDIT_ENUMS) | {"confirmed"}
 CARD_FIELDS = ("back_text", "date", "date_precision", "date_bound", "date_source", "date_note",
-               "event", "event_note", "place", "note", "tone", "tone_candidate", "needs_check")
+               "event", "event_note", "place", "note", "tone", "tone_candidate", "size_cm",
+               "needs_check")
 
 
 def load_batch(folder):
@@ -425,20 +426,35 @@ def load_batch(folder):
         return yaml, yaml.load(fh), path
 
 
+def print_size_cm(path):
+    """Physical size of a scanned print as "short x long" in cm, or None.
+
+    The scanner crops to the print's edge and writes its resolution into the
+    JPEG header, so size = pixels / dpi. It is only as good as the crop.
+    """
+    with Image.open(path) as im:
+        dpi = im.info.get("dpi")
+        if not dpi or not dpi[0] or not dpi[1]:
+            return None
+        w, h = im.width / dpi[0] * 2.54, im.height / dpi[1] * 2.54
+    short, long_ = sorted((w, h))
+    return f"{short:.1f} x {long_:.1f}"
+
+
 def print_card_id(batch_data, entry):
     return f"{batch_data.get('batch', 'batch')}-{entry['id']}"
 
 
 def cmd_cards(args):
     folder = Path(args.folder)
-    _, data, path = load_batch(folder)
+    yaml, data, path = load_batch(folder)
     if data is None or not data.get("prints"):
         print(f"No prints in {path}. Write batch.yaml first (see the skill).")
         return 1
     out = folder / "working" / "cards"
     out.mkdir(parents=True, exist_ok=True)
     meta = {k: str(data.get(k) or "") for k in ("batch", "origin", "era", "place", "event")}
-    cards = []
+    cards, sized = [], 0
     for entry in data["prints"]:
         cid = print_card_id(data, entry)
         card = {"id": cid, "print": str(entry["id"])}
@@ -446,6 +462,13 @@ def cmd_cards(args):
             value = entry.get(field)
             card[field] = [str(v) for v in value or []] if field == "needs_check" else str(
                 value or "")
+        front = folder / f"{entry['id']}_front.jpg"
+        if front.exists() and not entry.get("size_cm"):
+            size = print_size_cm(front)
+            if size:
+                entry["size_cm"] = size  # measured, so it is kept in batch.yaml
+                sized += 1
+                card["size_cm"] = size
         for side in ("front", "back"):
             src = folder / f"{entry['id']}_{side}.jpg"
             if src.exists():
@@ -457,6 +480,11 @@ def cmd_cards(args):
                 card[f"{side}_image"] = f"{cid}_{side}.jpg"
         cards.append(card)
     (out / "cards.json").write_text(json.dumps({"meta": meta, "cards": cards}, indent=1))
+    if sized:  # only ever adds a missing size_cm; keeps the comments in the file
+        shutil.copy2(path, path.with_name("batch.yaml.bak"))
+        with path.open("w") as fh:
+            yaml.dump(data, fh)
+        print(f"Added size_cm to {sized} prints in {path} (previous file: batch.yaml.bak).")
     print(f"Wrote {len(cards)} cards and their images into {out}. Scans untouched.")
     return 0
 

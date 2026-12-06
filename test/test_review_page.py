@@ -101,3 +101,26 @@ def test_a_bad_edit_stops_everything_and_changes_nothing(batch, edits, capsys):
     assert "STOPPED" in capsys.readouterr().out
     assert (batch / "batch.yaml").read_text() == BATCH
     assert not (batch / "batch.yaml.bak").exists()
+
+
+def test_cards_measure_the_print_size_from_the_scan_resolution(batch):
+    # 1200 x 600 px at 600 dpi is 2 x 1 inch = 5.1 x 2.5 cm, short side first
+    Image.new("RGB", (1200, 600), (60, 70, 80)).save(batch / "0001_front.jpg", dpi=(600, 600))
+    assert photopipe.main(["cards", str(batch)]) == 0
+    cards = json.loads((batch / "working/cards/cards.json").read_text())["cards"]
+    assert cards[0]["size_cm"] == "2.5 x 5.1"
+    assert cards[1]["size_cm"] == ""  # no resolution in the header: no guess
+    text = (batch / "batch.yaml").read_text()
+    assert 'size_cm: 2.5 x 5.1' in text.replace('"', "")
+    assert "# a hand-written comment that must survive" in text
+    assert (batch / "batch.yaml.bak").exists()
+
+
+def test_cards_keep_a_size_that_is_already_in_batch_yaml(batch):
+    Image.new("RGB", (1200, 600), (60, 70, 80)).save(batch / "0001_front.jpg", dpi=(600, 600))
+    text = (batch / "batch.yaml").read_text().replace(
+        '    date_source: back\n', '    date_source: back\n    size_cm: "9 x 13"\n')
+    (batch / "batch.yaml").write_text(text)
+    assert photopipe.main(["cards", str(batch)]) == 0
+    cards = json.loads((batch / "working/cards/cards.json").read_text())["cards"]
+    assert cards[0]["size_cm"] == "9 x 13"
