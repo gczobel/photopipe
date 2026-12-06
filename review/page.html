@@ -78,6 +78,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .tonepick { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; min-height: 44px; font-size: .85rem; color: var(--ink); cursor: pointer; }
 .tonepick input { width: 22px; height: 22px; min-height: 22px; flex: none; padding: 0; accent-color: var(--ok); cursor: pointer; }
 .tone.on .tonepick { font-weight: 600; color: var(--ok); }
+.rotbox { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rotbtn { font: inherit; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 9px 14px; min-height: 44px; cursor: pointer; }
+.rotstate { font-size: .95rem; }
+.rotguess { color: var(--flag); background: var(--flag-bg); border-radius: 999px; padding: 2px 8px; font-size: .8rem; }
 .confirm { margin: 0 14px 14px; }
 .confirm label { display: flex; align-items: center; gap: 12px; margin: 0; padding: 10px 12px; min-height: 48px; color: var(--ink); font-size: 1rem; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 .confirm input { width: 26px; height: 26px; min-height: 26px; flex: none; padding: 0; accent-color: var(--ok); cursor: pointer; }
@@ -131,6 +135,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
       backText: "Text on the back", backHint: "Copy exactly what is written",
       date: "Date", dateHint: "1974, 1974-08, 1974-08-15 or 1970s",
       precision: "Precision", bound: "How firm", placeF: "Place", eventF: "Event", note: "Note",
+      rotation: "Rotation", turnRight: "Turn 90° right", turned: "Turned", degrees: "°", guessed: "guess, please check", rotHelp: "The photo and its back turn together. The preview is only a guess until Done.",
       tone: "Tone", toneCandidate: "Gray version", toneIssue: { dark: "This print is very dark", bright: "This print is very light", flat: "This print has little contrast" }, toneOriginal: "Original", toneVersions: { mild: "Mild", strong: "Strong", mid: "Mid" }, toneHelp: "Pick a version with its button. Tap a photo to enlarge it. Only prints that are not clear get a choice.",
       confirm: "Mark this print as reviewed",
       confirmedPill: "reviewed", flaggedPill: "to check",
@@ -151,6 +156,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
       backText: "Texto en el reverso", backHint: "Copia exactamente lo que está escrito",
       date: "Fecha", dateHint: "1974, 1974-08, 1974-08-15 o 1970s",
       precision: "Precisión", bound: "Qué tan firme", placeF: "Lugar", eventF: "Evento", note: "Nota",
+      rotation: "Giro", turnRight: "Girar 90° a la derecha", turned: "Girada", degrees: "°", guessed: "suposición, revisa", rotHelp: "La foto y su reverso giran juntos. La vista previa es solo una guía hasta que termines.",
       tone: "Tono", toneCandidate: "Versión en gris", toneIssue: { dark: "Esta foto es muy oscura", bright: "Esta foto es muy clara", flat: "Esta foto tiene poco contraste" }, toneOriginal: "Original", toneVersions: { mild: "Suave", strong: "Fuerte", mid: "Media" }, toneHelp: "Elige una versión con su botón. Toca una foto para ampliarla. Solo las fotos poco claras tienen para elegir.",
       confirm: "Marcar esta foto como revisada",
       confirmedPill: "revisada", flaggedPill: "por revisar",
@@ -163,7 +169,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     }
   };
   var T = STR.en;
-  var FIELDS = ["back_text", "date", "date_precision", "date_bound", "event", "place", "note", "tone", "tone_candidate"];
+  var FIELDS = ["back_text", "date", "date_precision", "date_bound", "event", "place", "note", "tone", "tone_candidate", "rotation"];
   var SELECTS = {
     date_precision: ["", "day", "month", "year", "decade"],
     date_bound: ["", "exact", "circa", "not-after", "not-before"],
@@ -228,9 +234,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     var imgs = el("div", { "class": "imgs" + (card.front_url && card.back_url ? " two" : "") });
     [["back_url", T.back], ["front_url", T.front]].forEach(function (p) {
       if (!card[p[0]]) return;
-      var img = el("img", { src: card[p[0]], alt: p[1] + " " + card.id, loading: "lazy" });
+      var img = el("img", { src: card[p[0]], alt: p[1] + " " + card.id, loading: "lazy", "class": "turnable" });
+      img.dataset.base = card[p[0]];
       var b = el("button", { type: "button", "aria-label": T.zoom + ": " + p[1] }, [img]);
-      b.addEventListener("click", function () { $("lightbox-img").src = card[p[0]]; $("lightbox").classList.add("open"); });
+      b.addEventListener("click", function () { $("lightbox-img").src = img.src; $("lightbox").classList.add("open"); });
       imgs.appendChild(el("div", {}, [el("div", { "class": "cap", text: p[1] }), b]));
     });
     art.appendChild(imgs);
@@ -271,6 +278,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     fields.appendChild(candSel);
     var picker = toneChoices(card, candSel);
     if (picker) fields.appendChild(picker);
+    fields.appendChild(rotationControl(card, cur, art));
     add("note", T.note, input("note", "textarea"), true);
     art.appendChild(fields);
 
@@ -286,6 +294,56 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     return art;
   }
 
+  // Rotation: a hidden value, a button that adds 90 degrees clockwise, and a preview.
+  function turnedImage(base, delta) {
+    return new Promise(function (resolve) {
+      var im = new Image();
+      im.onload = function () {
+        var c = document.createElement("canvas"), quarter = delta % 180 !== 0;
+        c.width = quarter ? im.height : im.width; c.height = quarter ? im.width : im.height;
+        var g = c.getContext("2d");
+        g.translate(c.width / 2, c.height / 2); g.rotate(delta * Math.PI / 180);
+        g.drawImage(im, -im.width / 2, -im.height / 2);
+        resolve(c.toDataURL("image/jpeg", 0.85));
+      };
+      im.onerror = function () { resolve(base); };
+      im.src = base;
+    });
+  }
+
+  function showTurn(art, delta) {
+    art.querySelectorAll("img.turnable").forEach(function (img) {
+      var base = img.dataset.base;
+      if (!delta) { img.src = base; return; }
+      turnedImage(base, delta).then(function (u) { img.src = u; });
+    });
+  }
+
+  function rotationControl(card, cur, art) {
+    var box = el("div", { "class": "wide" });
+    box.appendChild(el("label", { text: T.rotation }));
+    var hidden = el("input", { type: "hidden", id: card.id + "-rotation" });
+    hidden.value = cur.rotation || "0";
+    var state = el("span", { "class": "rotstate" });
+    var guess = el("span", { "class": "rotguess", text: T.guessed });
+    var btn = el("button", { type: "button", "class": "rotbtn", text: T.turnRight });
+    function sync() {
+      var now = parseInt(hidden.value, 10) || 0, was = parseInt(card.rotation, 10) || 0;
+      state.textContent = T.turned + " " + now + T.degrees;
+      guess.hidden = !(card.rotation_source === "guess" && now === was);
+      showTurn(art, (now - was + 360) % 360);
+    }
+    btn.addEventListener("click", function () {
+      hidden.value = String(((parseInt(hidden.value, 10) || 0) + 90) % 360);
+      sync();
+      hidden.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    box.appendChild(el("div", { "class": "rotbox" }, [btn, state, guess, hidden]));
+    box.appendChild(el("div", { "class": "cap", text: T.rotHelp }));
+    sync();
+    return box;
+  }
+
   // Thumbnails of the gray versions, only for prints the tone step found unclear.
   function toneChoices(card, sel) {
     if (!card.tone_urls) return null;
@@ -296,8 +354,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     var opts = [["", T.toneOriginal, card.front_url]].concat(Object.keys(card.tone_urls).map(function (k) { return [k, T.toneVersions[k] || k, card.tone_urls[k]]; }));
     var group = "tone-" + card.id;
     opts.forEach(function (o) {
-      var zoom = el("button", { type: "button", "class": "tonezoom", "aria-label": T.zoom + " · " + o[1] }, [el("img", { src: o[2], alt: o[1], loading: "lazy" })]);
-      zoom.addEventListener("click", function () { $("lightbox-img").src = o[2]; $("lightbox").classList.add("open"); });
+      var timg = el("img", { src: o[2], alt: o[1], loading: "lazy", "class": "turnable" });
+      timg.dataset.base = o[2];
+      var zoom = el("button", { type: "button", "class": "tonezoom", "aria-label": T.zoom + " · " + o[1] }, [timg]);
+      zoom.addEventListener("click", function () { $("lightbox-img").src = timg.src; $("lightbox").classList.add("open"); });
       var radio = el("input", { type: "radio", name: group, value: o[0] });
       radio.checked = o[0] === sel.value;
       radio.addEventListener("change", function () { sel.value = o[0]; sel.dispatchEvent(new Event("change", { bubbles: true })); mark(); });
