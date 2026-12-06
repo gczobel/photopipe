@@ -138,7 +138,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
       date: "Date", dateHint: "1974, 1974-08, 1974-08-15 or 1970s",
       precision: "Precision", bound: "How firm", placeF: "Place", eventF: "Event", note: "Note",
       rotation: "Rotation", turnRight: "Turn 90° right", turned: "Turned", degrees: "°", guessed: "guess, please check", rotHelp: "The photo and its back turn together. The preview is only a guess until Done.",
-      tone: "Tone", toneCandidate: "Gray version", toneIssue: { dark: "This print is very dark", bright: "This print is very light", flat: "This print has little contrast" }, toneOriginal: "Original", toneVersions: { mild: "Mild", strong: "Strong", mid: "Mid" }, toneHelp: "Pick a version with its button. Tap a photo to enlarge it. Only prints that are not clear get a choice.",
+      tone: "Tone", toneDefault: "Batch default", toneCandidate: "Gray version", toneIssue: { dark: "This print is very dark", bright: "This print is very light", flat: "This print has little contrast" }, toneOriginal: "Original", toneVersions: { mild: "Mild", strong: "Strong", mid: "Mid" }, toneHelp: "Pick a version with its button. Tap a photo to enlarge it. Only prints that are not clear get a choice.",
       confirm: "Mark this print as reviewed",
       confirmedPill: "reviewed", flaggedPill: "to check",
       saving: "Saving…", saved: "Saved", notSaved: "Not saved. Check your connection.", nothing: "No changes yet",
@@ -159,7 +159,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
       date: "Fecha", dateHint: "1974, 1974-08, 1974-08-15 o 1970s",
       precision: "Precisión", bound: "Qué tan firme", placeF: "Lugar", eventF: "Evento", note: "Nota",
       rotation: "Giro", turnRight: "Girar 90° a la derecha", turned: "Girada", degrees: "°", guessed: "suposición, revisa", rotHelp: "La foto y su reverso giran juntos. La vista previa es solo una guía hasta que termines.",
-      tone: "Tono", toneCandidate: "Versión en gris", toneIssue: { dark: "Esta foto es muy oscura", bright: "Esta foto es muy clara", flat: "Esta foto tiene poco contraste" }, toneOriginal: "Original", toneVersions: { mild: "Suave", strong: "Fuerte", mid: "Media" }, toneHelp: "Elige una versión con su botón. Toca una foto para ampliarla. Solo las fotos poco claras tienen para elegir.",
+      tone: "Tono", toneDefault: "Predeterminado del lote", toneCandidate: "Versión en gris", toneIssue: { dark: "Esta foto es muy oscura", bright: "Esta foto es muy clara", flat: "Esta foto tiene poco contraste" }, toneOriginal: "Original", toneVersions: { mild: "Suave", strong: "Fuerte", mid: "Media" }, toneHelp: "Elige una versión con su botón. Toca una foto para ampliarla. Solo las fotos poco claras tienen para elegir.",
       confirm: "Marcar esta foto como revisada",
       confirmedPill: "revisada", flaggedPill: "por revisar",
       saving: "Guardando…", saved: "Guardado", notSaved: "No se guardó. Revisa tu conexión.", nothing: "Sin cambios todavía",
@@ -262,9 +262,14 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
       if (f === "date") n.placeholder = T.dateHint;
       return n;
     }
+    function emptyLabel(f) {
+      // An unset tone means the batch default applies, so say which one.
+      if (f === "tone" && DEFAULT_TONE) return T.toneDefault + " (" + (T[DEFAULT_TONE] || DEFAULT_TONE) + ")";
+      return T.none;
+    }
     function select(f) {
       var n = el("select", { id: card.id + "-" + f });
-      SELECTS[f].forEach(function (v) { n.appendChild(el("option", { value: v, text: v ? (T[v] || v) : T.none })); });
+      SELECTS[f].forEach(function (v) { n.appendChild(el("option", { value: v, text: v ? (T[v] || v) : emptyLabel(f) })); });
       n.value = cur[f];
       return n;
     }
@@ -430,8 +435,10 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     render();
   }
 
+  var DEFAULT_TONE = "";
   function applyMeta(meta) {
     T = STR[meta.lang] || STR.en;
+    DEFAULT_TONE = meta.default_tone || "";
     document.documentElement.lang = STR[meta.lang] ? meta.lang : "en";
     var title = meta.title || meta.batch || "";
     $("title").textContent = title;

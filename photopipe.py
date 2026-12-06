@@ -530,7 +530,8 @@ def cmd_cards(args):
         return 1
     out = folder / "working" / "cards"
     out.mkdir(parents=True, exist_ok=True)
-    meta = {k: str(data.get(k) or "") for k in ("batch", "origin", "era", "place", "event")}
+    meta = {k: str(data.get(k) or "") for k in ("batch", "origin", "era", "place", "event",
+                                                   "default_tone")}
     cards, sized = [], 0
     choices = tone_choices(folder)
     for entry in data["prints"]:

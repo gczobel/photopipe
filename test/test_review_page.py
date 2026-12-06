@@ -215,3 +215,11 @@ def test_a_publish_plan_splits_uploads_by_ten_and_documents_by_fifty():
     plan = photopipe.build_publish_plan("/x", {"batch": "b001"}, cards)
     assert [len(g) for g in plan["uploads"]] == [10] * 12
     assert [len(g) for g in plan["documents"]] == [50, 12]
+
+
+def test_cards_meta_carries_the_batch_default_tone(batch):
+    text = BATCH.replace("batch: b001", "batch: b001\ndefault_tone: color")
+    (batch / "batch.yaml").write_text(text)
+    photopipe.main(["cards", str(batch)])
+    meta = json.loads((batch / "working" / "cards" / "cards.json").read_text())["meta"]
+    assert meta["default_tone"] == "color"
