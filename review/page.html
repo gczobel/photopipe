@@ -215,7 +215,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     var art = el("article", { "class": "card" + (cur.confirmed ? " confirmed" : flags.length ? " flagged" : ""), id: "card-" + card.id });
     var pill = el("span", { "class": "pill" + (cur.confirmed ? " ok" : ""), text: cur.confirmed ? T.confirmedPill : (flags.length ? T.flaggedPill : "") });
     if (!cur.confirmed && !flags.length) pill.hidden = true;
-    art.appendChild(el("div", { "class": "card-head" }, [el("span", { "class": "cid", text: card.id }), pill]));
+    art.appendChild(el("div", { "class": "card-head" }, [el("span", { "class": "cid", text: card.id + (card.size_cm ? " · " + card.size_cm.replace(" x ", " × ") + " cm" : "") }), pill]));
 
     var imgs = el("div", { "class": "imgs" + (card.front_url && card.back_url ? " two" : "") });
     [["back_url", T.back], ["front_url", T.front]].forEach(function (p) {
