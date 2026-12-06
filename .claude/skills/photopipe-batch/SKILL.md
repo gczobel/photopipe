@@ -24,6 +24,11 @@ Nothing private lives in this repo. Take locations from the user or the environm
   conventions. Ask for its location in step 0 and read it before step 4, so names on
   the backs can be resolved. Never copy any of its
   contents into this repo, a commit, an issue or a PR.
+- **People list** (optional): a private `people.yaml`, kept next to the guide, one entry per
+  person with the ways their name is written on the backs. Ask for its location in step 0.
+  Format and rules: `docs/people.md`. It is what lets "Ana", "Ana P." and
+  "Anita" on different prints be recognised as one person. Same privacy rule as the
+  guide: nothing from it goes into the repo.
 
 ## Steps
 
@@ -88,6 +93,14 @@ Nothing private lives in this repo. Take locations from the user or the environm
    - A printed date is a claim. If it disagrees with the other prints in the batch,
      flag it. If day and month could be swapped, flag it. Copy the date as printed.
    - Front imprints are read only when the batch note has `read-imprints: auto`.
+   - `people`: ids from the people list for everyone named on the back (not for faces
+     you think you recognise). Match a written name only against the list's aliases. Two
+     people with the same first name are not the same person: if a name fits more than
+     one entry, or none, leave it out of `people` and add to `needs_check` ("name as
+     written: possible new person, or Ana the mother?"). A new person is proposed, never
+     added to the list by you. If the list gives a birth year and the print has a date,
+     say in `needs_check` when the age would be implausible ("a one-year-old in 1950 for
+     someone born in 1943"); do not change the date because of it.
    - `event`: a short plain name, reused across years (`house`, `wedding`). Take it
      from the back or the batch note. If you only guess it from the picture, say so in
      `event_note` and list it in `needs_check`. Leave it empty rather than invent one.
@@ -178,7 +191,9 @@ Nothing private lives in this repo. Take locations from the user or the environm
 
 8. **Stop.**
    Report counts, how many entries have `needs_check`, and what needs the user. The
-   user reviews `batch.yaml` next (a review page is planned). Local repairs and filing into `year/event` are not built yet. The next batch does
+   user reviews `batch.yaml` next (a review page is planned). Local repairs and filing into `year/event` are not built yet. People: the list and the
+   `people` field work by hand, but the review page does not show or edit them yet, so
+   ask the owner about any new person in the chat (see `docs/people.md`). The next batch does
    not start before this one is finished.
 
 ## Ideas from the owner
@@ -211,6 +226,8 @@ prints:
     date_bound: exact      # or circa, not-after, not-before
     date_note: ""
     event: trip
+    people: [ana-perez]    # ids from people.yaml; names as written stay in back_text
+    people_note: ""        # who is who, when the back is not enough
     event_note: ""
     place: ""
     note: ""               # free note by the owner
