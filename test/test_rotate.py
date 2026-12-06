@@ -48,6 +48,35 @@ def test_the_imprint_edge_gives_the_turn(tmp_path, edge, expected):
     assert photopipe.guess_rotation(tmp_path / "f.jpg")[0] == expected
 
 
+def front_with_box(path, box):
+    im = Image.new("RGB", (600, 400), (60, 70, 80))
+    im.paste(ORANGE, box)
+    im.save(path, quality=95)
+
+
+@pytest.mark.parametrize("box,expected", [
+    ((380, 300, 540, 325), 0),    # inset from the bottom edge, not touching it
+    ((40, 330, 200, 355), 0),     # in the bottom-left corner
+    ((400, 40, 560, 65), 180),    # in the top-right corner
+    ((470, 60, 495, 220), 90),    # tall line inset from the right edge
+])
+def test_an_inset_or_corner_imprint_still_gives_the_turn(tmp_path, box, expected):
+    front_with_box(tmp_path / "f.jpg", box)
+    deg, note = photopipe.guess_rotation(tmp_path / "f.jpg")
+    assert deg == expected
+    assert "imprint" in note
+
+
+def test_a_square_blob_is_no_signal(tmp_path):
+    front_with_box(tmp_path / "f.jpg", (30, 30, 90, 90))
+    assert photopipe.imprint_edge(tmp_path / "f.jpg") is None
+
+
+def test_dry_run_says_which_prints_have_no_signal(batch, capsys):
+    photopipe.main(["rotate", str(batch)])
+    assert "No signal for 2 prints (0001, 0003)" in capsys.readouterr().out
+
+
 def test_no_signal_falls_back_to_the_fed_upside_down_default(tmp_path):
     front_with_imprint(tmp_path / "f.jpg")
     deg, note = photopipe.guess_rotation(tmp_path / "f.jpg")

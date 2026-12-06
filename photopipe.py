@@ -619,9 +619,9 @@ def cmd_apply_review(args):
 # ---------------------------------------------------------------- rotate
 
 ROTATE_LONG_SIDE = 600  # px, long side of the analysis copy
-IMPRINT_BAND = 0.15  # fraction of the print, from each edge, searched for an imprint
+IMPRINT_BAND = 0.25  # fraction of the print, from each edge, searched for an imprint
 IMPRINT_MIN_PX = 40  # orange pixels needed in a band before it counts as a signal
-IMPRINT_DOMINANCE = 2.0  # the best edge needs this many times the next one
+IMPRINT_ASPECT = 1.5  # the imprint must be this many times longer than it is thick
 # The edge where the imprint sits is the bottom of the upright print. Turning the scan
 # clockwise by this many degrees moves that edge to the bottom.
 IMPRINT_EDGE_ROTATION = {"bottom": 0, "right": 90, "top": 180, "left": 270}
@@ -629,19 +629,32 @@ DEFAULT_ROTATION = 180  # prints are fed top edge down
 
 
 def imprint_edge(path):
-    """The edge of a front (as scanned) that carries an orange or yellow imprint, or None."""
+    """The edge of a front (as scanned) that carries an orange or yellow imprint, or None.
+
+    The imprint is a line of text, so it is long and thin and sits along one edge, but
+    not always touching it. Take the orange pixels in the outer frame, find the long
+    axis of their bounding box (that picks top/bottom or left/right) and the half of
+    the print they sit in (that picks the edge). An ambiguous or square cluster is
+    no signal. Gray or faded imprints are not found: the reading of each print decides.
+    """
     a = np.asarray(load_small(path, ROTATE_LONG_SIDE)).astype(int)
     r, g, b = a[..., 0], a[..., 1], a[..., 2]
     orange = (r > 170) & (r - b > 90) & (g > 60) & (r - g > 15) & (g - b > 25)
     h, w = orange.shape
     bh, bw = max(1, int(h * IMPRINT_BAND)), max(1, int(w * IMPRINT_BAND))
-    bands = {"top": orange[:bh], "bottom": orange[-bh:],
-             "left": orange[:, :bw], "right": orange[:, -bw:]}
-    counts = sorted(((int(m.sum()), k) for k, m in bands.items()), reverse=True)
-    (best, edge), (second, _) = counts[0], counts[1]
-    if best < IMPRINT_MIN_PX or best < IMPRINT_DOMINANCE * second:
+    frame = np.zeros_like(orange)
+    frame[:bh], frame[-bh:], frame[:, :bw], frame[:, -bw:] = True, True, True, True
+    ys, xs = np.nonzero(orange & frame)
+    if len(ys) < IMPRINT_MIN_PX:
         return None
-    return edge
+    lo_y, hi_y = np.percentile(ys, [2, 98])
+    lo_x, hi_x = np.percentile(xs, [2, 98])
+    span_y, span_x = hi_y - lo_y + 1, hi_x - lo_x + 1
+    if span_x >= IMPRINT_ASPECT * span_y:  # a line running across: top or bottom
+        return "bottom" if ys.mean() > h / 2 else "top"
+    if span_y >= IMPRINT_ASPECT * span_x:  # a line running down: left or right
+        return "right" if xs.mean() > w / 2 else "left"
+    return None
 
 
 def guess_rotation(path):
@@ -670,6 +683,10 @@ def cmd_rotate(args):
             todo.append((entry, *guess_rotation(front)))
     for entry, deg, note in todo:
         print(f"{entry['id']}: rotation {deg}  ({note})")
+    blind = [e["id"] for e, _, note in todo if "no signal" in note]
+    if blind:
+        print(f"\nNo signal for {len(blind)} prints ({', '.join(blind)}): look at each front "
+              "and set `rotation` from what you see. The default is only a start.")
     if not args.apply:
         print(f"\nDry run: {len(todo)} guesses, batch.yaml not changed. "
               "Add --apply to record them.")
