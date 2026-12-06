@@ -71,9 +71,13 @@ textarea.mono { font-family: var(--font-mono); font-size: .95rem; }
 input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
 .edited { border-color: var(--accent); }
 .tones { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.tone { font: inherit; font-size: .8rem; color: var(--ink); background: var(--bg); border: 2px solid var(--line); border-radius: 8px; padding: 4px; min-height: 44px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
-.tone img { width: 100%; height: 120px; object-fit: contain; display: block; }
-.tone[aria-checked="true"] { border-color: var(--ok); background: var(--ok-bg); font-weight: 600; }
+.tone { display: flex; flex-direction: column; gap: 4px; min-width: 0; border: 2px solid var(--line); border-radius: 8px; padding: 4px; background: var(--bg); }
+.tone.on { border-color: var(--ok); background: var(--ok-bg); }
+.tonezoom { border: 0; background: none; padding: 0; cursor: zoom-in; min-width: 0; }
+.tonezoom img { width: 100%; height: 120px; object-fit: contain; display: block; }
+.tonepick { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; min-height: 44px; font-size: .85rem; color: var(--ink); cursor: pointer; }
+.tonepick input { width: 22px; height: 22px; min-height: 22px; flex: none; padding: 0; accent-color: var(--ok); cursor: pointer; }
+.tone.on .tonepick { font-weight: 600; color: var(--ok); }
 .confirm { margin: 0 14px 14px; }
 .confirm label { display: flex; align-items: center; gap: 12px; margin: 0; padding: 10px 12px; min-height: 48px; color: var(--ink); font-size: 1rem; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 .confirm input { width: 26px; height: 26px; min-height: 26px; flex: none; padding: 0; accent-color: var(--ok); cursor: pointer; }
@@ -127,7 +131,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
       backText: "Text on the back", backHint: "Copy exactly what is written",
       date: "Date", dateHint: "1974, 1974-08, 1974-08-15 or 1970s",
       precision: "Precision", bound: "How firm", placeF: "Place", eventF: "Event", note: "Note",
-      tone: "Tone", toneCandidate: "Gray version", toneIssue: { dark: "This print is very dark", bright: "This print is very light", flat: "This print has little contrast" }, toneOriginal: "Original", toneVersions: { mild: "Mild", strong: "Strong", mid: "Mid" }, toneHelp: "Tap the version you prefer. Only prints that are not clear get a choice.",
+      tone: "Tone", toneCandidate: "Gray version", toneIssue: { dark: "This print is very dark", bright: "This print is very light", flat: "This print has little contrast" }, toneOriginal: "Original", toneVersions: { mild: "Mild", strong: "Strong", mid: "Mid" }, toneHelp: "Pick a version with its button. Tap a photo to enlarge it. Only prints that are not clear get a choice.",
       confirm: "Mark this print as reviewed",
       confirmedPill: "reviewed", flaggedPill: "to check",
       saving: "Saving…", saved: "Saved", notSaved: "Not saved. Check your connection.", nothing: "No changes yet",
@@ -147,7 +151,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
       backText: "Texto en el reverso", backHint: "Copia exactamente lo que está escrito",
       date: "Fecha", dateHint: "1974, 1974-08, 1974-08-15 o 1970s",
       precision: "Precisión", bound: "Qué tan firme", placeF: "Lugar", eventF: "Evento", note: "Nota",
-      tone: "Tono", toneCandidate: "Versión en gris", toneIssue: { dark: "Esta foto es muy oscura", bright: "Esta foto es muy clara", flat: "Esta foto tiene poco contraste" }, toneOriginal: "Original", toneVersions: { mild: "Suave", strong: "Fuerte", mid: "Media" }, toneHelp: "Toca la versión que prefieras. Solo las fotos poco claras tienen para elegir.",
+      tone: "Tono", toneCandidate: "Versión en gris", toneIssue: { dark: "Esta foto es muy oscura", bright: "Esta foto es muy clara", flat: "Esta foto tiene poco contraste" }, toneOriginal: "Original", toneVersions: { mild: "Suave", strong: "Fuerte", mid: "Media" }, toneHelp: "Elige una versión con su botón. Toca una foto para ampliarla. Solo las fotos poco claras tienen para elegir.",
       confirm: "Marcar esta foto como revisada",
       confirmedPill: "revisada", flaggedPill: "por revisar",
       saving: "Guardando…", saved: "Guardado", notSaved: "No se guardó. Revisa tu conexión.", nothing: "Sin cambios todavía",
@@ -288,14 +292,19 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     var wrap = el("div", { "class": "wide tonebox" });
     var why = (card.tone_issue || "").split(",").filter(Boolean).map(function (k) { return T.toneIssue[k] || k; }).join(" · ");
     wrap.appendChild(el("label", { text: T.toneCandidate + (why ? " · " + why : "") }));
-    var row = el("div", { "class": "tones", role: "radiogroup", "aria-label": T.toneCandidate });
+    var row = el("div", { "class": "tones", role: "group", "aria-label": T.toneCandidate });
     var opts = [["", T.toneOriginal, card.front_url]].concat(Object.keys(card.tone_urls).map(function (k) { return [k, T.toneVersions[k] || k, card.tone_urls[k]]; }));
+    var group = "tone-" + card.id;
     opts.forEach(function (o) {
-      var b = el("button", { type: "button", "class": "tone", role: "radio", "data-v": o[0] }, [el("img", { src: o[2], alt: o[1], loading: "lazy" }), el("span", { text: o[1] })]);
-      b.addEventListener("click", function () { sel.value = o[0]; sel.dispatchEvent(new Event("change", { bubbles: true })); mark(); });
-      row.appendChild(b);
+      var zoom = el("button", { type: "button", "class": "tonezoom", "aria-label": T.zoom + " · " + o[1] }, [el("img", { src: o[2], alt: o[1], loading: "lazy" })]);
+      zoom.addEventListener("click", function () { $("lightbox-img").src = o[2]; $("lightbox").classList.add("open"); });
+      var radio = el("input", { type: "radio", name: group, value: o[0] });
+      radio.checked = o[0] === sel.value;
+      radio.addEventListener("change", function () { sel.value = o[0]; sel.dispatchEvent(new Event("change", { bubbles: true })); mark(); });
+      var pick = el("label", { "class": "tonepick" }, [radio, el("span", { text: o[1] })]);
+      row.appendChild(el("div", { "class": "tone" }, [zoom, pick]));
     });
-    function mark() { row.querySelectorAll(".tone").forEach(function (b) { var on = b.getAttribute("data-v") === sel.value; b.setAttribute("aria-checked", on ? "true" : "false"); }); }
+    function mark() { row.querySelectorAll(".tone").forEach(function (box) { box.classList.toggle("on", box.querySelector("input").checked); }); }
     mark();
     wrap.appendChild(row);
     wrap.appendChild(el("div", { "class": "cap", text: T.toneHelp }));
