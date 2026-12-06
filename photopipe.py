@@ -705,6 +705,7 @@ def validate_edits(edits, batch_data, people=None):
     if not isinstance(edits, dict):
         return ["the edits file must be a JSON object of card id to fields"]
     known_people = {p["id"] for p in people or []}
+    listed = {p["id"]: str(p["name"]).strip() for p in people or []}
     if NEW_PEOPLE_KEY in edits:
         new = new_people_in(edits)
         if not isinstance(new, list):
@@ -717,9 +718,12 @@ def validate_edits(edits, batch_data, people=None):
                 problems += found
                 if found:
                     continue
-                if person["id"] in known_people:
+                # the same person again is fine: a reused review keeps its new people
+                if person["id"] in known_people and listed.get(person["id"]) != \
+                        person["name"].strip():
                     problems.append(f"{NEW_PEOPLE_KEY} {i}: id {person['id']!r} is taken")
                 known_people.add(person["id"])
+                listed.setdefault(person["id"], person["name"].strip())
     for cid, fields in edits.items():
         if cid == NEW_PEOPLE_KEY:
             continue
@@ -806,7 +810,12 @@ def cmd_apply_review(args):
         for problem in problems:
             print("  -", problem)
         return 1
-    new = new_people_in(edits) or []
+    listed = {p["id"] for p in pdata["people"]} if pdata else set()
+    new = []
+    for person in new_people_in(edits) or []:
+        if person["id"] not in listed:
+            listed.add(person["id"])
+            new.append(person)
     if new:  # first: a print must never point at a person who is not in the list
         append_people(people_file, pyaml, pdata, new)
     shutil.copy2(path, path.with_name("batch.yaml.bak"))

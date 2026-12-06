@@ -159,12 +159,21 @@ def test_apply_appends_a_new_person_and_keeps_the_list_comments(batch, people_fi
     assert len(cards_out(batch)["meta"]["people"]) == 3
 
 
+def test_applying_the_same_new_person_twice_adds_it_once(batch, people_file):
+    edits = write_edits(batch, {"new-people": {"people": [new_person()]},
+                                "b001-0002": {"people": ["eva-ruiz"]}})
+    args = ["apply-review", str(batch), "--edits", edits, "--people", str(people_file)]
+    assert photopipe.main(args) == 0
+    assert photopipe.main(args) == 0  # a reused review still holds the same edits
+    assert people_file.read_text().count("id: eva-ruiz") == 1
+
+
 @pytest.mark.parametrize("edits", [
     {"b001-0002": {"people": ["nobody"]}},
     {"b001-0002": {"people": "ana-perez"}},
     {"b001-0002": {"people": [5]}},
     {"new-people": {"people": [new_person(id="ana-perez")]}},
-    {"new-people": {"people": [new_person(), new_person()]}},
+    {"new-people": {"people": [new_person(), new_person(name="Other Eva")]}},
     {"new-people": {"people": [new_person(id="Eva Ruiz")]}},
     {"new-people": {"people": [new_person(name=" ")]}},
     {"new-people": {"people": [new_person(aliases="Eva")]}},
