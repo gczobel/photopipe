@@ -564,6 +564,66 @@ def append_people(path, yaml, data, new):
         yaml.dump(data, fh)
 
 
+# Implausible ages (docs/people.md): a question for the owner, never a change to a date.
+MAX_AGE = 100  # older than this on a print is worth a second look
+CIRCA_YEARS = 3  # "circa" is this many years either way
+AGE_FLAG = {
+    "en": {"before": "{name} is on this print, but the date {date} is before their birth "
+                     "year ({born}): check the date or the person",
+           "old": "{name} would be over {age} in {date} (born {born}): check the date or "
+                  "the person"},
+    "es": {"before": "{name} está en esta foto, pero la fecha {date} es anterior a su año de "
+                     "nacimiento ({born}): revisa la fecha o la persona",
+           "old": "{name} tendría más de {age} años en {date} (nació en {born}): revisa la "
+                  "fecha o la persona"},
+}
+
+
+def print_year_range(entry):
+    """(first, last) year a print can have been taken, from its date; None if it has none.
+
+    "not-after" leaves the start open and "not-before" the end; circa widens both.
+    """
+    date = str(entry.get("date") or "").strip()
+    match = re.match(r"^(\d{4})(s?)", date)
+    if not match:
+        return None
+    lo = hi = int(match.group(1))
+    if match.group(2):
+        hi = lo + 9
+    bound = str(entry.get("date_bound") or "")
+    if bound == "circa":
+        lo, hi = lo - CIRCA_YEARS, hi + CIRCA_YEARS
+    elif bound == "not-after":
+        lo = float("-inf")
+    elif bound == "not-before":
+        hi = float("inf")
+    return lo, hi
+
+
+def age_flags(entry, people, lang="en"):
+    """needs_check lines for people on this print whose birth year does not fit its date."""
+    years = print_year_range(entry)
+    if years is None:
+        return []
+    text = AGE_FLAG.get(lang, AGE_FLAG["en"])
+    by_id = {p["id"]: p for p in people}
+    out = []
+    for pid in entry.get("people") or []:
+        person = by_id.get(str(pid))
+        born = re.search(r"\d{4}", str(person.get("born") or "")) if person else None
+        if not born:
+            continue
+        year = int(born.group())
+        fields = {"name": person["name"], "date": str(entry["date"]).strip(), "born": year,
+                  "age": MAX_AGE}
+        if years[1] < year:
+            out.append(text["before"].format(**fields))
+        elif years[0] - year > MAX_AGE:
+            out.append(text["old"].format(**fields))
+    return out
+
+
 PLAN_UPLOADS_PER_CALL = 10  # upload_asset takes this many files a call
 PLAN_WRITES_PER_CALL = 50  # db_write takes this many documents a call
 
@@ -636,6 +696,9 @@ def cmd_cards(args):
             card[field] = [str(v) for v in value or []] if field == "needs_check" else str(
                 value or "")
         card["people"] = [str(i) for i in entry.get("people") or []]
+        if people:  # asked of the owner in this round; batch.yaml is not touched
+            card["needs_check"] += [f for f in age_flags(entry, people, args.lang)
+                                    if f not in card["needs_check"]]
         rot = entry_rotation(entry)
         card["rotation"] = str(rot)
         front = folder / f"{entry['id']}_front.jpg"
@@ -1296,6 +1359,8 @@ def main(argv=None):
     cd = sub.add_parser("cards")
     cd.add_argument("folder")
     cd.add_argument("--people", help=f"private people list (default: ${PEOPLE_ENV})")
+    cd.add_argument("--lang", choices=sorted(AGE_FLAG), default="en",
+                    help="language of the notes `cards` writes itself (default %(default)s)")
     cd.set_defaults(fn=cmd_cards)
     ar = sub.add_parser("apply-review")
     ar.add_argument("folder")

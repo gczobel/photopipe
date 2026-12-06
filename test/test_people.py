@@ -203,3 +203,89 @@ def test_edits_that_do_not_touch_people_never_need_the_list(batch, tmp_path, mon
     monkeypatch.setenv("PHOTOPIPE_PEOPLE", str(tmp_path / "missing.yaml"))
     path = write_edits(batch, {"b001-0002": {"note": "fine"}})
     assert photopipe.main(["apply-review", str(batch), "--edits", path]) == 0
+
+
+# ---- implausible ages (#37): a question in needs_check, never a change to the date
+
+ANA = {"id": "ana-perez", "name": "Ana Pérez", "born": "1943"}
+
+
+def flags(date="1974", person=ANA, **entry):
+    return photopipe.age_flags({"date": date, "people": [person["id"]], **entry}, [person])
+
+
+@pytest.mark.parametrize("entry", [
+    {"date": "1943"},  # the birth year itself
+    {"date": "1974"},
+    {"date": "1974-08-15"},
+    {"date": "2043"},  # exactly 100
+    {"date": "1940s"},  # the decade overlaps the birth year
+    {"date": "1950", "date_bound": "not-after"},  # 1950 or earlier can still be after 1943
+    {"date": "1930", "date_bound": "not-before"},  # 1930 or later says nothing against 1943
+    {"date": "1941", "date_bound": "circa"},  # circa is a few years either way
+    {"date": ""},
+])
+def test_plausible_ages_raise_no_flag(entry):
+    assert photopipe.age_flags({**entry, "people": ["ana-perez"]}, [ANA]) == []
+
+
+@pytest.mark.parametrize("entry", [
+    {"date": "1940"},
+    {"date": "1942-12-31"},
+    {"date": "1930s"},
+    {"date": "1940", "date_bound": "not-after"},  # 1940 or earlier is before 1943 for sure
+    {"date": "1938", "date_bound": "circa"},
+])
+def test_a_date_before_the_birth_year_is_flagged(entry):
+    [line] = photopipe.age_flags({**entry, "people": ["ana-perez"]}, [ANA])
+    assert "Ana Pérez" in line and "1943" in line and "before" in line
+
+
+def test_a_very_old_age_is_flagged():
+    [line] = flags(date="2060")
+    assert "Ana Pérez" in line and "100" in line
+    assert flags(date="2043") == []
+    assert len(flags(date="2050", date_bound="not-before")) == 1  # 2050 or later
+
+
+def test_the_birth_year_can_be_written_loosely():
+    for born in ("circa 1943", "1943-05", "1943-05-02"):
+        assert flags(date="1900", person={**ANA, "born": born}) != []
+        assert flags(date="1974", person={**ANA, "born": born}) == []
+
+
+@pytest.mark.parametrize("born", ["", "unknown"])
+def test_no_usable_birth_year_means_no_flag(born):
+    assert flags(date="1900", person={**ANA, "born": born}) == []
+
+
+def test_only_people_on_the_print_are_checked(batch, people_file):
+    text = (batch / "batch.yaml").read_text().replace(
+        '    date: "1974"\n', '    date: "1930"\n')
+    (batch / "batch.yaml").write_text(text)
+    assert photopipe.main(["cards", str(batch), "--people", str(people_file)]) == 0
+    cards = cards_out(batch)["cards"]
+    assert any("Ana Pérez" in line for line in cards[0]["needs_check"])
+    assert cards[1]["needs_check"] == []
+
+
+def test_the_flag_is_in_the_card_and_batch_yaml_and_the_date_stay_as_they_were(
+        batch, people_file):
+    text = (batch / "batch.yaml").read_text().replace(
+        '    date: "1974"\n', '    date: "1930"\n')
+    (batch / "batch.yaml").write_text(text)
+    assert photopipe.main(["cards", str(batch), "--people", str(people_file)]) == 0
+    assert photopipe.main(["cards", str(batch), "--people", str(people_file)]) == 0
+    card = cards_out(batch)["cards"][0]
+    assert len([x for x in card["needs_check"] if "Ana Pérez" in x]) == 1
+    assert (batch / "batch.yaml").read_text() == text
+
+
+def test_the_flag_follows_the_language_option(batch, people_file):
+    text = (batch / "batch.yaml").read_text().replace(
+        '    date: "1974"\n', '    date: "1930"\n')
+    (batch / "batch.yaml").write_text(text)
+    assert photopipe.main(["cards", str(batch), "--people", str(people_file),
+                           "--lang", "es"]) == 0
+    [line] = cards_out(batch)["cards"][0]["needs_check"]
+    assert "anterior" in line and "Ana Pérez" in line
