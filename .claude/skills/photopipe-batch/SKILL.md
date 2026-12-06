@@ -89,6 +89,12 @@ Nothing private lives in this repo. Take locations from the user or the environm
    - `tone`: `color`, `bw` or `bw-keep-tint`. Propose `bw` for a print with almost no
      color. List sepia and strongly yellowed prints in `needs_check`, because the user
      chooses whether the tint stays. When unset, the batch `default_tone` applies.
+   - `rotation`: degrees clockwise that turn the scan upright (0, 90, 180, 270). Run
+     `rotate <batch>` (dry run), then `--apply`, for a first guess from the date imprint,
+     falling back to 180 because prints are fed top edge down. It is only a guess and is
+     marked `rotation_source: guess`. If you look at a front and see it is turned another
+     way, set `rotation` yourself and leave `rotation_source` empty. Run it before
+     `cards`; the owner corrects it with the button on the review page.
 
 5. **Review in the artifact page** (the owner answers there, not in the chat).
    Language: use the language the user is writing in, English (`en`) or Spanish
@@ -96,7 +102,7 @@ Nothing private lives in this repo. Take locations from the user or the environm
    Text copied from a back stays as written.
 
    1. Run `cards <batch>`. It writes `<batch>/working/cards/`: `cards.json` and one small
-      cropped back and one front per print, named with the batch-qualified id
+      cropped back and one front per print, turned by `rotation`, named with the batch-qualified id
       (`b001-0007`). The ids restart at 1 in every batch, so always use the qualified one.
    2. Publish `review/page.html` from this repo with `publish_files` (title: the batch id
       plus a word for the page, in the user's language) if there is no review artifact for
@@ -172,6 +178,9 @@ prints:
     note: ""               # free note by the owner
     tone: bw
     tone_candidate: ""     # mild, strong or mid, after the tone check
+    rotation: 180          # degrees clockwise to stand upright; `rotate` guesses it
+    rotation_source: guess # guess or owner; the owner's value is never replaced
+    rotation_note: ""
     size_cm: "6.5 x 8.9"    # short x long side of the print, measured by `cards`; do not write it yourself
     read_by: claude
     needs_check:
