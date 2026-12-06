@@ -73,6 +73,9 @@ TONE_GAMMA_RANGE = (0.5, 2.0)  # keep the median move gentle
 CLIP_WHITE = 250  # gray level at or above this counts as blown out
 CLIP_BLACK = 5  # gray level at or below this counts as crushed
 CLIP_WARN = 0.05  # warn when more than this fraction is clipped
+TONE_DARK = 0.20  # fraction crushed to black above which a front counts as too dark
+TONE_BRIGHT = 0.15  # fraction blown out above which a front counts as too bright
+TONE_FLAT = 200  # black-to-white point range below which a front counts as flat
 TINT_FLAG = 0.06  # mean red minus mean blue (0..1) above this is a tinted print (sepia)
 
 # review: copies for reading the backs
@@ -441,6 +444,18 @@ def print_size_cm(path):
     return f"{short:.1f} x {long_:.1f}"
 
 
+TONE_THUMB = 600  # px, long side of a gray candidate on the review page
+
+
+def tone_choices(folder):
+    """Print id -> why it needs a gray choice, from the last `tone --apply`."""
+    path = Path(folder) / "working" / "tone_params.csv"
+    if not path.exists():
+        return {}
+    with path.open(newline="") as fh:
+        return {r["file"].split("_")[0]: r.get("issue", "") for r in csv.DictReader(fh)}
+
+
 def print_card_id(batch_data, entry):
     return f"{batch_data.get('batch', 'batch')}-{entry['id']}"
 
@@ -455,6 +470,7 @@ def cmd_cards(args):
     out.mkdir(parents=True, exist_ok=True)
     meta = {k: str(data.get(k) or "") for k in ("batch", "origin", "era", "place", "event")}
     cards, sized = [], 0
+    choices = tone_choices(folder)
     for entry in data["prints"]:
         cid = print_card_id(data, entry)
         card = {"id": cid, "print": str(entry["id"])}
@@ -469,6 +485,16 @@ def cmd_cards(args):
                 entry["size_cm"] = size  # measured, so it is kept in batch.yaml
                 sized += 1
                 card["size_cm"] = size
+        if str(entry["id"]) in choices:
+            options = {}
+            for name in TONE_CANDIDATES:
+                src = folder / "working" / f"{entry['id']}_front_{name}.jpg"
+                if src.exists():
+                    load_small(src, TONE_THUMB).save(out / f"{cid}_tone_{name}.jpg", quality=85)
+                    options[name] = f"{cid}_tone_{name}.jpg"
+            if options:
+                card["tone_options"] = options
+                card["tone_issue"] = choices[str(entry["id"])]
         for side in ("front", "back"):
             src = folder / f"{entry['id']}_{side}.jpg"
             if src.exists():
@@ -705,8 +731,12 @@ def analyse_tone(path, channel):
     levels = {
         name: tone_levels(gray, lo, hi, mid) for name, (lo, hi, mid) in TONE_CANDIDATES.items()
     }
+    lo, hi, _ = levels["mild"]
+    issues = [name for name, bad in (("dark", black > TONE_DARK),
+                                     ("bright", white > TONE_BRIGHT),
+                                     ("flat", hi - lo < TONE_FLAT)) if bad]
     return dict(file=path.name, channel=channel, white=white, black=black,
-                tint=tint, levels=levels)
+                tint=tint, levels=levels, issue=",".join(issues))
 
 
 def cmd_tone(args):
@@ -726,16 +756,19 @@ def cmd_tone(args):
             f"{info['file']}  {args.channel}  black point {lo:.0f}  white point {hi:.0f}  "
             f"white-clipped {info['white']:.1%}  black-clipped {info['black']:.1%}  "
             f"tint {info['tint']:+.3f}{'  TINTED' if info['tint'] > TINT_FLAG else ''}"
+            f"{'  CHOOSE (' + info['issue'] + ')' if info['issue'] else ''}"
         )
         if info["white"] > CLIP_WARN:
             print(
                 "    Highlights are blown out. Levels cannot bring that detail back; "
                 "a rescan with less exposure can."
             )
+    chosen = [r for r in rows if r["issue"] or args.all]
     if not args.apply:
         print(
-            f"\nDry run: {len(fronts)} fronts. Add --apply to write "
-            f"{len(TONE_CANDIDATES)} candidates each into {folder / 'working'}."
+            f"\nDry run: {len(fronts)} fronts, {len(chosen)} need a choice. Add --apply to "
+            f"write {len(TONE_CANDIDATES)} candidates for each of them into "
+            f"{folder / 'working'}."
         )
         return 0
 
@@ -744,8 +777,10 @@ def cmd_tone(args):
     with (out / "tone_params.csv").open("w", newline="") as fh:
         w = csv.writer(fh)
         w.writerow(["file", "channel", "candidate", "black_point", "white_point", "gamma",
-                    "tint"])
+                    "tint", "issue"])
         for path, info in zip(fronts, rows, strict=True):
+            if info not in chosen:
+                continue
             with Image.open(path) as im:
                 gray = channel_image(im.convert("RGB"), args.channel)
             for name, (lo, hi, gamma) in info["levels"].items():
@@ -753,10 +788,11 @@ def cmd_tone(args):
                 fixed.save(out / f"{path.stem}_{name}.jpg", quality=95)
                 w.writerow(
                     [path.name, args.channel, name, f"{lo:.1f}", f"{hi:.1f}", f"{gamma:.3f}",
-                     f"{info['tint']:.3f}"]
+                     f"{info['tint']:.3f}", info["issue"]]
                 )
     print(
-        f"\nWrote {len(fronts) * len(TONE_CANDIDATES)} candidates and tone_params.csv "
+        f"\nWrote {len(chosen) * len(TONE_CANDIDATES)} candidates for {len(chosen)} fronts "
+        f"and tone_params.csv "
         f"into {out}. The scans are untouched."
     )
     return 0
@@ -800,6 +836,8 @@ def main(argv=None):
     t.add_argument("folder")
     t.add_argument("--channel", choices=TONE_CHANNELS, default="luma",
                    help="gray source: luma (default) or one color channel")
+    t.add_argument("--all", action="store_true",
+                   help="write candidates for every front, not only the unclear ones")
     t.add_argument("--apply", action="store_true")
     t.set_defaults(fn=cmd_tone)
     args = ap.parse_args(argv)

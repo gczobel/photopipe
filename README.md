@@ -40,10 +40,12 @@ Status: early. Seven commands work, the others are planned. See `PROJECT.md`.
 - `photopipe.py apply-review <folder> --edits FILE` applies the owner's edits from that
   page to `batch.yaml`. It checks everything first, changes nothing if one edit is
   bad, keeps `batch.yaml.bak` and keeps the comments in the file.
-- `photopipe.py tone <folder> [--channel luma|red|green|blue] [--apply]` is for
+- `photopipe.py tone <folder> [--channel luma|red|green|blue] [--all] [--apply]` is for
   black-and-white fronts. It measures a small copy of each `NNNN_front.jpg`, sets the
-  black and white points from percentiles, and writes three gray candidates (`mild`,
-  `strong`, `mid`) plus `tone_params.csv` into `<folder>/working/`. Dry run until
+  black and white points from percentiles, and marks `CHOOSE (dark|bright|flat)` on fronts
+  that are too dark, too light or without contrast. For those only (`--all`: every front)
+  it writes three gray candidates (`mild`, `strong`, `mid`) plus `tone_params.csv` into
+  `<folder>/working/`, and `cards` shows them on the review page to pick one. Dry run until
   `--apply`. It warns when highlights are blown out, because levels cannot bring that
   detail back. Plain levels and gamma, nothing is invented. It runs on every front in
   the folder, so use it on a batch of black-and-white prints. It also prints a tint
