@@ -105,7 +105,8 @@ Nothing private lives in this repo. Take locations from the user or the environm
    3. Upload the images with `upload_asset` (10 files a call). With `db_write` (50 ops a
       call) write `batch/meta` (`lang`, `title` = the batch id and its name, `batch`,
       `origin`, `era`, `place`, `event`), one `cards/<id>` per card (the card from
-      `cards.json` plus `order`, `back_url`, `front_url` = `/_blob/<id>`) and
+      `cards.json` plus `order`, `back_url`, `front_url` = `/_blob/<id>`, and `tone_urls` =
+      `{mild, strong, mid}` of `/_blob/<id>` for a card that has `tone_options`) and
       `status/review` = `{"state": "open"}`. Never put private text in the artifact title.
    4. Tell the user the link and that the page saves as they type and has a button
       "Done". Do not ask the questions in the chat. Put every open question in the
@@ -121,18 +122,20 @@ Nothing private lives in this repo. Take locations from the user or the environm
    Keep a list of what the user has already answered, and never ask it again. Anything
    still open goes into the next round of cards, once.
 
-6. **Tone check** (optional, only for black-and-white fronts).
+6. **Tone check** (only for black-and-white fronts, and before step 5's `cards`).
    Ask the user whether this batch, or some prints in it, are black and white. The
    `tone` command runs on every front in the folder, so use it only on a batch of
    black-and-white prints (or a folder holding just those fronts).
-   Run `tone <batch>` (dry run) and show the result. Report any print with blown-out
-   highlights: levels cannot bring that detail back, and the user may want to rescan
-   it with less exposure. After they confirm, run it with `--apply`, then look at the
-   three candidates in `<batch>/working/` (`mild`, `strong`, `mid`) for a few prints
-   and recommend one, or let the user choose. Record the choice in the print's
-   `tone_candidate` field (`mild`, `strong` or `mid`), not in a comment. Say plainly if a print still has a
-   local problem, such as one washed-out corner, because `tone` only does global
-   levels and cannot fix that. Nothing is invented. The scans are never touched.
+   Run `tone <batch>` (dry run) and show the result. It marks `CHOOSE (dark|bright|flat)`
+   on fronts that are too dark, too light or without contrast. Only those get gray
+   candidates (`--all` makes them for every front). Report any print with blown-out
+   highlights: levels cannot bring that detail back, and the user may want to rescan it
+   with less exposure. Run it with `--apply`; `cards` then adds the three versions
+   (`mild`, `strong`, `mid`) to the cards of the marked prints, and the owner picks one on
+   the review page. It lands in `tone_candidate` (empty means keep the original). Clear
+   prints get no choice. A print can still have a local problem, such as one washed-out
+   corner, because `tone` only does global levels. Nothing is invented. The scans are
+   never touched. The tint (sepia) question stays in `needs_check`.
 
 7. **Stop.**
    Report counts, how many entries have `needs_check`, and what needs the user. The
