@@ -16,6 +16,10 @@
             batch.yaml. Checks everything first, keeps batch.yaml.bak.
   rotate    Guess how far each front must turn to stand upright and record it as
             `rotation` in batch.yaml, marked as a guess. Dry run unless --apply.
+  color-trial  Three color variants of one print in a single image, from a recipe
+            (parameters in JSON). --around makes the next round around a pick.
+  color-apply  Apply a chosen recipe to fronts: corrected copies in working/color/ and
+            contact sheets. `cards` then shows the corrected front.
   tone      Black-and-white fronts: analyse a small copy of each NNNN_front.jpg,
             then write three gray candidates to <folder>/working/. Dry run
             unless --apply. Plain levels and gamma, nothing is invented.
@@ -518,6 +522,10 @@ def cmd_cards(args):
                 card["tone_issue"] = choices[str(entry["id"])]
         for side in ("front", "back"):
             src = folder / f"{entry['id']}_{side}.jpg"
+            fixed = folder / "working" / "color" / f"{entry['id']}_front.jpg"
+            if side == "front" and fixed.exists():
+                src = fixed  # the color fix is the default; the scan itself is untouched
+                card["color_fixed"] = "yes"
             if src.exists():
                 if side == "back":
                     im, _ = review_copy(src)
@@ -795,6 +803,160 @@ def cmd_scan(args):
     return 0
 
 
+# ---------------------------------------------------------------- color
+
+COLOR_DEFAULT = {"r": 1.0, "g": 1.0, "b": 1.0, "gamma": 1.0, "red_desat": 0.0}
+COLOR_AXES = ("warmth", "tint", "red", "gamma")
+COLOR_STEP = 0.06  # default size of one step between variants
+COLOR_THUMB = 700  # px, long side of one variant on a trial image
+RED_HUE_WIDTH = 40  # PIL hue units (0..255) around red/magenta that are desaturated
+
+
+def read_recipe(path, pick=None):
+    """A recipe from a JSON file: one recipe, or a trial file with A/B/C and `pick`."""
+    data = json.loads(Path(path).read_text())
+    if pick:
+        data = data[pick.upper()]
+    unknown = set(data) - set(COLOR_DEFAULT)
+    if unknown:
+        raise ValueError(f"unknown recipe fields: {sorted(unknown)}")
+    return {**COLOR_DEFAULT, **{k: float(v) for k, v in data.items()}}
+
+
+def apply_recipe(im, recipe):
+    """Return a color-corrected copy. Per-channel gains, gamma, and a separate
+    desaturation of red and magenta hues (never mixed into the white balance)."""
+    a = np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
+    a = np.clip(a * np.array([recipe["r"], recipe["g"], recipe["b"]], dtype=np.float32), 0, 1)
+    if recipe["gamma"] != 1.0:
+        a = a ** (1.0 / recipe["gamma"])
+    out = Image.fromarray((a * 255 + 0.5).astype(np.uint8))
+    if recipe["red_desat"]:
+        hsv = np.asarray(out.convert("HSV")).copy()
+        hue = hsv[..., 0].astype(np.float32)
+        dist = np.minimum(hue, 255 - hue)  # distance from red, wrapping around
+        weight = np.clip(1 - dist / RED_HUE_WIDTH, 0, 1)
+        hsv[..., 1] = (hsv[..., 1] * (1 - recipe["red_desat"] * weight)).astype(np.uint8)
+        out = Image.fromarray(hsv, "HSV").convert("RGB")
+    return out
+
+
+def vary_recipe(base, axis, step):
+    """Three recipes A, B, C around `base`: one step down, the base, one step up."""
+    out = {}
+    for letter, k in zip("ABC", (-1, 0, 1), strict=True):
+        r = dict(base)
+        if axis == "warmth":  # red up and blue down is warmer
+            r["r"], r["b"] = base["r"] * (1 + k * step), base["b"] * (1 - k * step)
+        elif axis == "tint":  # green up is greener, down is magenta
+            r["g"] = base["g"] * (1 + k * step)
+        elif axis == "red":  # less red and magenta saturation going up
+            r["red_desat"] = min(1.0, max(0.0, base["red_desat"] + k * step))
+        else:
+            r["gamma"] = base["gamma"] * (1 + k * step)
+        out[letter] = {key: round(v, 4) for key, v in r.items()}
+    return out
+
+
+def label_image(im, text):
+    from PIL import ImageDraw
+    im = im.copy()
+    draw = ImageDraw.Draw(im)
+    draw.rectangle((0, 0, 40, 30), fill=(0, 0, 0))
+    draw.text((12, 8), text, fill=(255, 255, 255))
+    return im
+
+
+def cmd_color_trial(args):
+    folder = Path(args.folder)
+    front = folder / f"{args.photo}_front.jpg"
+    if not front.exists():
+        print(f"No {front.name} in {folder}.")
+        return 1
+    _yaml, data, _ = load_batch(folder)
+    entry = next((e for e in (data or {}).get("prints") or []
+                  if str(e["id"]) == args.photo), {})
+    base = dict(COLOR_DEFAULT)
+    if args.around:
+        try:
+            base = read_recipe(args.around, args.pick)
+        except (OSError, ValueError, KeyError) as err:
+            print(f"Cannot read the recipe: {err}")
+            return 1
+    variants = vary_recipe(base, args.axis, args.step)
+    # Always the upright print, so any region the owner points at is where they see it.
+    small = rotate_upright(load_small(front, COLOR_THUMB), entry_rotation(entry))
+    tiles = [label_image(apply_recipe(small, rec), letter) for letter, rec in variants.items()]
+    sheet = Image.new("RGB", (sum(t.width for t in tiles) + 8 * (len(tiles) - 1), small.height),
+                      (255, 255, 255))
+    x = 0
+    for t in tiles:
+        sheet.paste(t, (x, 0))
+        x += t.width + 8
+    out = folder / "working" / "color"
+    out.mkdir(parents=True, exist_ok=True)
+    n = 1 + max([int(m.group(1)) for p in out.glob("trial_*.json")
+                 if (m := re.match(r"trial_(\d+)\.json$", p.name))] or [0])
+    sheet.save(out / f"trial_{n:02d}.jpg", quality=90)
+    (out / f"trial_{n:02d}.json").write_text(json.dumps(variants, indent=1))
+    for letter, rec in variants.items():
+        print(f"{letter}: {json.dumps(rec)}")
+    print(f"\nWrote {out / f'trial_{n:02d}.jpg'} and {out / f'trial_{n:02d}.json'}. "
+          "For the next round: --around that json --pick <letter>. Scans untouched.")
+    return 0
+
+
+def cmd_color_apply(args):
+    folder = Path(args.folder)
+    try:
+        recipe = read_recipe(args.recipe, args.pick)
+    except (OSError, ValueError, KeyError) as err:
+        print(f"Cannot read the recipe: {err}")
+        return 1
+    _yaml, data, path = load_batch(folder)
+    if data is None or not data.get("prints"):
+        print(f"No prints in {path}. Write batch.yaml first (see the skill).")
+        return 1
+    wanted = {i.strip() for i in args.prints.split(",")} if args.prints else None
+    todo = [e for e in data["prints"]
+            if (wanted is None or str(e["id"]) in wanted)
+            and (folder / f"{e['id']}_front.jpg").exists()]
+    ids = [str(e["id"]) for e in todo]
+    print(f"Recipe {json.dumps(recipe)} on {len(todo)} fronts: {', '.join(ids)}")
+    if wanted and wanted - set(ids):
+        print(f"Not found: {', '.join(sorted(wanted - set(ids)))}")
+        return 1
+    if not args.apply:
+        print("\nDry run. Add --apply to write corrected copies into working/color/.")
+        return 0
+    out = folder / "working" / "color"
+    out.mkdir(parents=True, exist_ok=True)
+    pairs = []
+    for entry in todo:
+        src = folder / f"{entry['id']}_front.jpg"
+        with Image.open(src) as im:
+            dpi = im.info.get("dpi")
+            fixed = apply_recipe(im, recipe)
+        kwargs = {"dpi": dpi} if dpi else {}
+        fixed.save(out / f"{entry['id']}_front.jpg", quality=95, **kwargs)
+        rot = entry_rotation(entry)
+        pairs.append((rotate_upright(load_small(src, 300), rot),
+                      rotate_upright(load_small(out / f"{entry['id']}_front.jpg", 300), rot)))
+    (out / "recipe.json").write_text(json.dumps(recipe, indent=1))
+    per = 6  # print pairs per contact sheet row group
+    for n, i in enumerate(range(0, len(pairs), per), 1):
+        group = pairs[i:i + per]
+        cell = 300
+        sheet = Image.new("RGB", (2 * cell + 8, (cell + 8) * len(group)), (255, 255, 255))
+        for row, (orig, fixed) in enumerate(group):
+            sheet.paste(orig, (0, row * (cell + 8)))
+            sheet.paste(fixed, (cell + 8, row * (cell + 8)))
+        sheet.save(out / f"contact_{n:02d}.jpg", quality=85)
+    print(f"\nWrote {len(todo)} corrected fronts and contact sheets (original left, corrected "
+          f"right) into {out}. `cards` now shows the corrected front. Scans untouched.")
+    return 0
+
+
 # ---------------------------------------------------------------- tone
 
 
@@ -959,6 +1121,22 @@ def main(argv=None):
                    help="write candidates for every front, not only the unclear ones")
     t.add_argument("--apply", action="store_true")
     t.set_defaults(fn=cmd_tone)
+    ct = sub.add_parser("color-trial")
+    ct.add_argument("folder")
+    ct.add_argument("--photo", required=True, help="print id, for example 0009")
+    ct.add_argument("--around", help="recipe JSON (or an earlier trial JSON with --pick)")
+    ct.add_argument("--pick", help="letter A, B or C of a trial JSON")
+    ct.add_argument("--axis", choices=COLOR_AXES, default="warmth")
+    ct.add_argument("--step", type=float, default=COLOR_STEP,
+                    help="size of one step between variants (default %(default)s)")
+    ct.set_defaults(fn=cmd_color_trial)
+    ca = sub.add_parser("color-apply")
+    ca.add_argument("folder")
+    ca.add_argument("--recipe", required=True, help="recipe JSON (or a trial JSON with --pick)")
+    ca.add_argument("--pick", help="letter A, B or C of a trial JSON")
+    ca.add_argument("--prints", help="comma-separated print ids (default: every front)")
+    ca.add_argument("--apply", action="store_true")
+    ca.set_defaults(fn=cmd_color_apply)
     args = ap.parse_args(argv)
     return args.fn(args)
 
