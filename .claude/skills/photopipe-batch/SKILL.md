@@ -169,6 +169,7 @@ prints:
     note: ""               # free note by the owner
     tone: bw
     tone_candidate: ""     # mild, strong or mid, after the tone check
+    size_cm: "6.5 x 8.9"    # short x long side of the print, measured by `cards`; do not write it yourself
     read_by: claude
     needs_check:
       - "second letter of the place name unclear"

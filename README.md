@@ -33,8 +33,10 @@ Status: early. Seven commands work, the others are planned. See `PROJECT.md`.
   cropped to the writing, plus contact sheets of 12.
 - `photopipe.py cards <folder>` reads `batch.yaml` and writes `<folder>/working/cards/`
   (`cards.json` and small front and back images, named like `b001-0007`) for the
-  interactive review page `review/page.html`, which the `photopipe-batch` skill
-  publishes as an artifact.
+  interactive review page `review/page.html`, which the `photopipe-batch` skill publishes
+  as an artifact. It also measures each print (`size_cm`, in cm, from the scan resolution
+  in the JPEG header, so it is only as good as the scanner's crop), adds it to `batch.yaml`
+  when it is missing, and the page shows it.
 - `photopipe.py apply-review <folder> --edits FILE` applies the owner's edits from that
   page to `batch.yaml`. It checks everything first, changes nothing if one edit is
   bad, keeps `batch.yaml.bak` and keeps the comments in the file.
