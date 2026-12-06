@@ -140,3 +140,27 @@ def test_tone_flags_a_sepia_front_and_not_a_neutral_one(tmp_path, capsys):
     lines = {ln[:15]: ln for ln in capsys.readouterr().out.splitlines() if "tint" in ln}
     assert "TINTED" not in lines["0001_front.jpg "]
     assert "TINTED" in lines["0002_front.jpg "]
+
+
+def test_tone_only_makes_candidates_for_unclear_fronts(tmp_path, capsys):
+    make_original().save(tmp_path / "0001_front.jpg", quality=95)  # clear
+    fade(make_original()).save(tmp_path / "0002_front.jpg", quality=95)  # flat
+    dark = np.asarray(make_original()).copy()
+    dark[:, :] = np.minimum(dark, 40)
+    Image.fromarray((dark // 8).astype(np.uint8), "L").save(tmp_path / "0003_front.jpg")
+    assert photopipe.main(["tone", str(tmp_path), "--apply"]) == 0
+    out = tmp_path / "working"
+    assert not (out / "0001_front_mild.jpg").exists()
+    assert (out / "0002_front_mild.jpg").exists()
+    assert (out / "0003_front_strong.jpg").exists()
+    choices = photopipe.tone_choices(tmp_path)
+    assert set(choices) == {"0002", "0003"}
+    assert choices["0002"] == "flat"
+    assert "dark" in choices["0003"]
+    assert "CHOOSE (dark" in capsys.readouterr().out
+
+
+def test_tone_all_makes_candidates_for_every_front(tmp_path):
+    make_original().save(tmp_path / "0001_front.jpg", quality=95)
+    assert photopipe.main(["tone", str(tmp_path), "--all", "--apply"]) == 0
+    assert (tmp_path / "working" / "0001_front_mid.jpg").exists()

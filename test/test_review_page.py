@@ -124,3 +124,20 @@ def test_cards_keep_a_size_that_is_already_in_batch_yaml(batch):
     assert photopipe.main(["cards", str(batch)]) == 0
     cards = json.loads((batch / "working/cards/cards.json").read_text())["cards"]
     assert cards[0]["size_cm"] == "9 x 13"
+
+
+def test_cards_carry_gray_options_only_for_prints_the_tone_step_flagged(batch):
+    work = batch / "working"
+    work.mkdir()
+    (work / "tone_params.csv").write_text(
+        "file,channel,candidate,black_point,white_point,gamma,tint,issue\n"
+        "0002_front.jpg,luma,mild,0,200,1.0,0.0,dark\n")
+    for name in photopipe.TONE_CANDIDATES:
+        Image.new("L", (400, 300), 90).save(work / f"0002_front_{name}.jpg")
+    assert photopipe.main(["cards", str(batch)]) == 0
+    out = work / "cards"
+    cards = json.loads((out / "cards.json").read_text())["cards"]
+    assert "tone_options" not in cards[0]
+    assert cards[1]["tone_issue"] == "dark"
+    assert set(cards[1]["tone_options"]) == set(photopipe.TONE_CANDIDATES)
+    assert (out / "b001-0002_tone_mild.jpg").exists()
