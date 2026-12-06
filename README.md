@@ -36,10 +36,13 @@ Status: early. Seven commands work, the others are planned. See `PROJECT.md`.
   interactive review page `review/page.html`, which the `photopipe-batch` skill publishes
   as an artifact. It also measures each print (`size_cm`, in cm, from the scan resolution
   in the JPEG header, so it is only as good as the scanner's crop), adds it to `batch.yaml`
-  when it is missing, and the page shows it.
+  when it is missing, and the page shows it. With the private people list (`--people FILE`
+  or `PHOTOPIPE_PEOPLE`, see `docs/people.md`) it also passes each print's `people` and the
+  list to the page, and flags an implausible age in `needs_check` (`--lang es` for Spanish).
 - `photopipe.py apply-review <folder> --edits FILE` applies the owner's edits from that
   page to `batch.yaml`. It checks everything first, changes nothing if one edit is
-  bad, keeps `batch.yaml.bak` and keeps the comments in the file.
+  bad, keeps `batch.yaml.bak` and keeps the comments in the file. People the owner added
+  on the page are appended to the people list (same option), with a `.bak`.
 - `photopipe.py tone <folder> [--channel luma|red|green|blue] [--all] [--apply]` is for
   black-and-white fronts. It measures a small copy of each `NNNN_front.jpg`, sets the
   black and white points from percentiles, and marks `CHOOSE (dark|bright|flat)` on fronts

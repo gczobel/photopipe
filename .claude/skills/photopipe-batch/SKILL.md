@@ -26,7 +26,9 @@ Nothing private lives in this repo. Take locations from the user or the environm
   contents into this repo, a commit, an issue or a PR.
 - **People list** (optional): a private `people.yaml`, kept next to the guide, one entry per
   person with the ways their name is written on the backs. Ask for its location in step 0.
-  Format and rules: `docs/people.md`. It is what lets "Ana", "Ana P." and
+  Format and rules: `docs/people.md`. Its location is configuration: pass
+  `--people <file>` to `cards` and `apply-review`, or set `PHOTOPIPE_PEOPLE` (never a path
+  in the repo). It is what lets "Ana", "Ana P." and
   "Anita" on different prints be recognised as one person. Same privacy rule as the
   guide: nothing from it goes into the repo.
 
@@ -122,7 +124,8 @@ Nothing private lives in this repo. Take locations from the user or the environm
    (`es`). Write every note you add (`needs_check`, `date_note`, `event_note`) in it.
    Text copied from a back stays as written.
 
-   1. Run `cards <batch>`. It writes `<batch>/working/cards/`: `cards.json` and one small
+   1. Run `cards <batch>` (with `--lang es` if the owner writes Spanish, and the people
+      list as above). It writes `<batch>/working/cards/`: `cards.json` and one small
       cropped back and one front per print, turned by `rotation`, named with the batch-qualified id
       (`b001-0007`). The ids restart at 1 in every batch, so always use the qualified one.
    2. `cards` also writes `working/cards/publish-plan.json`: the uploads (groups of 10)
@@ -151,7 +154,9 @@ Nothing private lives in this repo. Take locations from the user or the environm
       are done. Stop waiting after the user answers in the chat instead.
    6. When the state is `done`, read `edits` with `db_query` and save a JSON object of
       document id to document data in `<batch>/working/cards/edits.json`. Run
-      `apply-review <batch> --edits <that file>`. If it says STOPPED, show the reasons and
+      `apply-review <batch> --edits <that file>` (with the people list when the owner
+      added anyone: the page keeps new people in the document `new-people`, which
+      `apply-review` appends to the private list with a `.bak`). If it says STOPPED, show the reasons and
       fix the data, never `batch.yaml` by hand. Report how many prints changed and carry on.
 
    Keep a list of what the user has already answered, and never ask it again. Anything
@@ -191,9 +196,8 @@ Nothing private lives in this repo. Take locations from the user or the environm
 
 8. **Stop.**
    Report counts, how many entries have `needs_check`, and what needs the user. The
-   user reviews `batch.yaml` next (a review page is planned). Local repairs and filing into `year/event` are not built yet. People: the list and the
-   `people` field work by hand, but the review page does not show or edit them yet, so
-   ask the owner about any new person in the chat (see `docs/people.md`). The next batch does
+   user reviews `batch.yaml` next (a review page is planned). Local repairs and filing into `year/event` are not built yet. People: the owner picks
+   them on the review page and adds new ones there (see `docs/people.md`). The next batch does
    not start before this one is finished.
 
 ## Ideas from the owner

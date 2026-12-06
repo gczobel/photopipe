@@ -13,8 +13,10 @@
             (turned by each print's `rotation`)
             and cards.json, the data for the interactive review page, and
             publish-plan.json, the uploads and documents to publish it.
+            The private people list: --people or PHOTOPIPE_PEOPLE.
   apply-review  Apply the owner's edits (a JSON file from the review page) to
-            batch.yaml. Checks everything first, keeps batch.yaml.bak.
+            batch.yaml, and any new people to the people list. Checks everything
+            first, keeps batch.yaml.bak and people.yaml.bak.
   rotate    Guess how far each front must turn to stand upright and record it as
             `rotation` in batch.yaml, marked as a guess. Dry run unless --apply.
   color-trial  Three color variants of one print in a single image, from a recipe
@@ -43,6 +45,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 from ruamel.yaml import YAML
+from ruamel.yaml.comments import CommentedMap, CommentedSeq
 from ruamel.yaml.scalarstring import DoubleQuotedScalarString, LiteralScalarString
 
 PAGE_RE = re.compile(r"^page_(\d+)\.jpe?g$", re.I)
@@ -422,7 +425,7 @@ EDIT_ENUMS = {
     "rotation": {"0", "90", "180", "270"},
 }
 EDIT_TEXT = {"back_text", "date", "date_note", "event", "event_note", "place", "note"}
-EDIT_FIELDS = EDIT_TEXT | set(EDIT_ENUMS) | {"confirmed"}
+EDIT_FIELDS = EDIT_TEXT | set(EDIT_ENUMS) | {"confirmed", "people"}
 CARD_FIELDS = ("back_text", "date", "date_precision", "date_bound", "date_source", "date_note",
                "event", "event_note", "place", "note", "tone", "tone_candidate", "size_cm",
                "rotation", "rotation_source", "needs_check")
@@ -483,6 +486,144 @@ def print_card_id(batch_data, entry):
     return f"{batch_data.get('batch', 'batch')}-{entry['id']}"
 
 
+# ---------------------------------------------------------------- people
+# The private list (docs/people.md) lives outside this repo. Its location is
+# configuration: --people FILE, or the PHOTOPIPE_PEOPLE environment variable.
+
+PEOPLE_ENV = "PHOTOPIPE_PEOPLE"
+NEW_PEOPLE_KEY = "new-people"  # the review page keeps new people in edits/new-people
+PERSON_ID_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+NO_PEOPLE_LIST = f"no people list: pass --people FILE or set {PEOPLE_ENV}"
+
+
+def people_path(args):
+    given = getattr(args, "people", None) or os.environ.get(PEOPLE_ENV)
+    return Path(given).expanduser() if given else None
+
+
+def check_person(person, where):
+    """Problems with one entry of the people list (empty when it is fine)."""
+    if not isinstance(person, dict):
+        return [f"{where}: a person must be an object"]
+    problems = []
+    pid = person.get("id")
+    if not isinstance(pid, str) or not PERSON_ID_RE.match(pid):
+        problems.append(f"{where}: id {pid!r} must be lowercase letters, digits and hyphens")
+    if not isinstance(person.get("name"), str) or not person["name"].strip():
+        problems.append(f"{where}: name must be text")
+    aliases = person.get("aliases", [])
+    if not isinstance(aliases, list) or not all(isinstance(a, str) for a in aliases):
+        problems.append(f"{where}: aliases must be a list of text")
+    for key in ("born", "note"):
+        if key in person and not isinstance(person[key], str):
+            problems.append(f"{where}: {key} must be text")
+    return problems
+
+
+def load_people(path):
+    """Read the people list. Returns (yaml, data, problems); data is None on problems."""
+    if not path.exists():
+        return None, None, [f"people list {path} does not exist"]
+    yaml = YAML()
+    yaml.preserve_quotes = True
+    try:
+        with path.open() as fh:
+            data = yaml.load(fh)
+    except Exception as err:  # a YAML syntax error says where
+        return None, None, [f"people list {path} is not valid YAML: {err}"]
+    if not isinstance(data, dict) or not isinstance(data.get("people"), list):
+        return None, None, [f"people list {path} needs a top-level `people:` list"]
+    problems, seen = [], set()
+    for i, person in enumerate(data["people"], 1):
+        problems += check_person(person, f"people list entry {i}")
+        pid = person.get("id") if isinstance(person, dict) else None
+        if pid in seen:
+            problems.append(f"people list: id {pid!r} appears twice")
+        seen.add(pid)
+    return (yaml, data, []) if not problems else (None, None, problems)
+
+
+def flow_list(items):
+    seq = CommentedSeq(items)
+    seq.fa.set_flow_style()
+    return seq
+
+
+def append_people(path, yaml, data, new):
+    """Add new people to the private list, keeping its comments. Keeps people.yaml.bak."""
+    shutil.copy2(path, path.with_name(path.name + ".bak"))
+    for person in new:
+        entry = CommentedMap()
+        entry["id"] = person["id"]
+        entry["name"] = person["name"].strip()
+        entry["born"] = DoubleQuotedScalarString(str(person.get("born") or "").strip())
+        entry["aliases"] = flow_list([a.strip() for a in person.get("aliases", []) if a.strip()])
+        entry["note"] = DoubleQuotedScalarString(str(person.get("note") or "").strip())
+        data["people"].append(entry)
+    with path.open("w") as fh:
+        yaml.dump(data, fh)
+
+
+# Implausible ages (docs/people.md): a question for the owner, never a change to a date.
+MAX_AGE = 100  # older than this on a print is worth a second look
+CIRCA_YEARS = 3  # "circa" is this many years either way
+AGE_FLAG = {
+    "en": {"before": "{name} is on this print, but the date {date} is before their birth "
+                     "year ({born}): check the date or the person",
+           "old": "{name} would be over {age} in {date} (born {born}): check the date or "
+                  "the person"},
+    "es": {"before": "{name} está en esta foto, pero la fecha {date} es anterior a su año de "
+                     "nacimiento ({born}): revisa la fecha o la persona",
+           "old": "{name} tendría más de {age} años en {date} (nació en {born}): revisa la "
+                  "fecha o la persona"},
+}
+
+
+def print_year_range(entry):
+    """(first, last) year a print can have been taken, from its date; None if it has none.
+
+    "not-after" leaves the start open and "not-before" the end; circa widens both.
+    """
+    date = str(entry.get("date") or "").strip()
+    match = re.match(r"^(\d{4})(s?)", date)
+    if not match:
+        return None
+    lo = hi = int(match.group(1))
+    if match.group(2):
+        hi = lo + 9
+    bound = str(entry.get("date_bound") or "")
+    if bound == "circa":
+        lo, hi = lo - CIRCA_YEARS, hi + CIRCA_YEARS
+    elif bound == "not-after":
+        lo = float("-inf")
+    elif bound == "not-before":
+        hi = float("inf")
+    return lo, hi
+
+
+def age_flags(entry, people, lang="en"):
+    """needs_check lines for people on this print whose birth year does not fit its date."""
+    years = print_year_range(entry)
+    if years is None:
+        return []
+    text = AGE_FLAG.get(lang, AGE_FLAG["en"])
+    by_id = {p["id"]: p for p in people}
+    out = []
+    for pid in entry.get("people") or []:
+        person = by_id.get(str(pid))
+        born = re.search(r"\d{4}", str(person.get("born") or "")) if person else None
+        if not born:
+            continue
+        year = int(born.group())
+        fields = {"name": person["name"], "date": str(entry["date"]).strip(), "born": year,
+                  "age": MAX_AGE}
+        if years[1] < year:
+            out.append(text["before"].format(**fields))
+        elif years[0] - year > MAX_AGE:
+            out.append(text["old"].format(**fields))
+    return out
+
+
 PLAN_UPLOADS_PER_CALL = 10  # upload_asset takes this many files a call
 PLAN_WRITES_PER_CALL = 50  # db_write takes this many documents a call
 
@@ -528,10 +669,23 @@ def cmd_cards(args):
     if data is None or not data.get("prints"):
         print(f"No prints in {path}. Write batch.yaml first (see the skill).")
         return 1
+    people = None
+    people_file = people_path(args)
+    if people_file:
+        _, pdata, problems = load_people(people_file)
+        if problems:
+            print("STOPPED, people list:")
+            for problem in problems:
+                print("  -", problem)
+            return 1
+        people = pdata["people"]
     out = folder / "working" / "cards"
     out.mkdir(parents=True, exist_ok=True)
     meta = {k: str(data.get(k) or "") for k in ("batch", "origin", "era", "place", "event",
                                                    "default_tone")}
+    if people is not None:  # only what the page needs: no birth years, no notes
+        meta["people"] = [{"id": p["id"], "name": str(p["name"]),
+                           "aliases": [str(a) for a in p.get("aliases") or []]} for p in people]
     cards, sized = [], 0
     choices = tone_choices(folder)
     for entry in data["prints"]:
@@ -541,6 +695,10 @@ def cmd_cards(args):
             value = entry.get(field)
             card[field] = [str(v) for v in value or []] if field == "needs_check" else str(
                 value or "")
+        card["people"] = [str(i) for i in entry.get("people") or []]
+        if people:  # asked of the owner in this round; batch.yaml is not touched
+            card["needs_check"] += [f for f in age_flags(entry, people, args.lang)
+                                    if f not in card["needs_check"]]
         rot = entry_rotation(entry)
         card["rotation"] = str(rot)
         front = folder / f"{entry['id']}_front.jpg"
@@ -588,13 +746,50 @@ def cmd_cards(args):
     return 0
 
 
-def validate_edits(edits, batch_data):
-    """Return a list of problems with an edits object; empty means it is safe to apply."""
+def edits_touch_people(edits):
+    return isinstance(edits, dict) and any(
+        cid == NEW_PEOPLE_KEY or (isinstance(f, dict) and "people" in f)
+        for cid, f in edits.items())
+
+
+def new_people_in(edits):
+    """The people the owner created on the review page, as a list (may be malformed)."""
+    block = edits.get(NEW_PEOPLE_KEY)
+    return block.get("people") if isinstance(block, dict) else None
+
+
+def validate_edits(edits, batch_data, people=None):
+    """Return a list of problems with an edits object; empty means it is safe to apply.
+
+    `people` is the private list (a list of entries), or None when it is not configured.
+    """
     known = {print_card_id(batch_data, e) for e in batch_data["prints"]}
     problems = []
     if not isinstance(edits, dict):
         return ["the edits file must be a JSON object of card id to fields"]
+    known_people = {p["id"] for p in people or []}
+    listed = {p["id"]: str(p["name"]).strip() for p in people or []}
+    if NEW_PEOPLE_KEY in edits:
+        new = new_people_in(edits)
+        if not isinstance(new, list):
+            problems.append(f"{NEW_PEOPLE_KEY}: must hold a list called people")
+        elif people is None:
+            problems.append(f"{NEW_PEOPLE_KEY}: {NO_PEOPLE_LIST}")
+        else:
+            for i, person in enumerate(new, 1):
+                found = check_person(person, f"{NEW_PEOPLE_KEY} {i}")
+                problems += found
+                if found:
+                    continue
+                # the same person again is fine: a reused review keeps its new people
+                if person["id"] in known_people and listed.get(person["id"]) != \
+                        person["name"].strip():
+                    problems.append(f"{NEW_PEOPLE_KEY} {i}: id {person['id']!r} is taken")
+                known_people.add(person["id"])
+                listed.setdefault(person["id"], person["name"].strip())
     for cid, fields in edits.items():
+        if cid == NEW_PEOPLE_KEY:
+            continue
         if cid not in known:
             problems.append(f"{cid}: no such print in this batch")
             continue
@@ -607,6 +802,15 @@ def validate_edits(edits, batch_data):
             elif name == "confirmed":
                 if not isinstance(value, bool):
                     problems.append(f"{cid}: confirmed must be true or false")
+            elif name == "people":
+                if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+                    problems.append(f"{cid}: people must be a list of ids")
+                elif people is None:
+                    problems.append(f"{cid}: {NO_PEOPLE_LIST}")
+                else:
+                    for pid in value:
+                        if pid not in known_people:
+                            problems.append(f"{cid}: no person {pid!r} in the people list")
             elif not isinstance(value, str):
                 problems.append(f"{cid}: {name} must be text")
             elif name in EDIT_ENUMS and value not in EDIT_ENUMS[name]:
@@ -627,6 +831,10 @@ def apply_edits(batch_data, edits):
             if name == "confirmed":
                 if value:
                     entry["needs_check"] = []
+                continue
+            if name == "people":
+                if [str(i) for i in entry.get("people") or []] != value:
+                    entry["people"] = flow_list(value)
                 continue
             value = value.strip() if name != "back_text" else value.rstrip("\n")
             if str(entry.get(name) or "") == value:
@@ -653,17 +861,34 @@ def cmd_apply_review(args):
         print(f"No batch.yaml in {folder}.")
         return 1
     edits = json.loads(Path(args.edits).read_text())
-    problems = validate_edits(edits, data)
+    people_file = people_path(args) if edits_touch_people(edits) else None
+    pyaml = pdata = None
+    problems = []
+    if people_file:
+        pyaml, pdata, problems = load_people(people_file)
+    if not problems:
+        problems = validate_edits(edits, data, pdata["people"] if pdata else None)
     if problems:
-        print("STOPPED, batch.yaml not changed:")
+        print("STOPPED, nothing changed:")
         for problem in problems:
             print("  -", problem)
         return 1
+    listed = {p["id"] for p in pdata["people"]} if pdata else set()
+    new = []
+    for person in new_people_in(edits) or []:
+        if person["id"] not in listed:
+            listed.add(person["id"])
+            new.append(person)
+    if new:  # first: a print must never point at a person who is not in the list
+        append_people(people_file, pyaml, pdata, new)
     shutil.copy2(path, path.with_name("batch.yaml.bak"))
     changed = apply_edits(data, edits)
     with path.open("w") as fh:
         yaml.dump(data, fh)
     print(f"Applied edits to {changed} prints. Previous file kept as batch.yaml.bak.")
+    if new:
+        print(f"Added {len(new)} people to {people_file} (previous file: "
+              f"{people_file.name}.bak).")
     return 0
 
 
@@ -1133,10 +1358,14 @@ def main(argv=None):
     r.set_defaults(fn=cmd_review)
     cd = sub.add_parser("cards")
     cd.add_argument("folder")
+    cd.add_argument("--people", help=f"private people list (default: ${PEOPLE_ENV})")
+    cd.add_argument("--lang", choices=sorted(AGE_FLAG), default="en",
+                    help="language of the notes `cards` writes itself (default %(default)s)")
     cd.set_defaults(fn=cmd_cards)
     ar = sub.add_parser("apply-review")
     ar.add_argument("folder")
     ar.add_argument("--edits", required=True, help="JSON file of card id to edited fields")
+    ar.add_argument("--people", help=f"private people list (default: ${PEOPLE_ENV})")
     ar.set_defaults(fn=cmd_apply_review)
     ro = sub.add_parser("rotate")
     ro.add_argument("folder")

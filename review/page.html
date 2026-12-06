@@ -59,7 +59,10 @@ h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 6px; text-wrap: balance; }
 .imgs.two { grid-template-columns: 1fr 2fr; align-items: start; }
 .imgs .front { order: 2; }
 .imgs .back { order: 1; }
-.imgs button { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); padding: 0; cursor: zoom-in; min-width: 0; }
+.imgs .zoom { border: 1px solid var(--line); border-radius: 6px; background: var(--bg); padding: 0; cursor: zoom-in; min-width: 0; width: 100%; }
+.capbar { min-height: 32px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.viewturn { font: inherit; font-size: .95rem; line-height: 1; border: 1px solid var(--line); background: var(--bg); color: var(--muted); border-radius: 6px; min-width: 32px; min-height: 32px; padding: 0 6px; cursor: pointer; }
+.imgs .rotbox { padding: 8px 0 4px; }
 .imgs img { display: block; width: 100%; height: auto; max-height: 340px; object-fit: contain; }
 .cap { font-size: .75rem; color: var(--muted); padding: 2px 0 4px; }
 .flags { margin: 12px 14px 0; padding: 8px 12px; background: var(--flag-bg); color: var(--flag); border-radius: 6px; font-size: .92rem; }
@@ -84,6 +87,17 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .rotbtn { font: inherit; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 9px 14px; min-height: 44px; cursor: pointer; }
 .rotstate { font-size: .95rem; }
 .rotguess { color: var(--flag); background: var(--flag-bg); border-radius: 999px; padding: 2px 8px; font-size: .8rem; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; background: var(--ok-bg); color: var(--ok); border-radius: 999px; padding: 2px 4px 2px 12px; font-size: .95rem; }
+.chipx { font: inherit; border: 0; background: none; color: inherit; cursor: pointer; min-width: 32px; min-height: 32px; border-radius: 999px; }
+.sugg { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.sugg button { font: inherit; text-align: left; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 6px; padding: 8px 10px; min-height: 44px; cursor: pointer; }
+.sugg .newopt { border-style: dashed; color: var(--accent); }
+.newperson { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.newperson .wide { grid-column: 1 / -1; }
+.newperson .row { display: flex; gap: 8px; }
+.newperson button { font: inherit; border: 1px solid var(--line); background: var(--bg); color: var(--ink); border-radius: 8px; padding: 9px 14px; min-height: 44px; cursor: pointer; }
+.newperson .primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .confirm { margin: 0 14px 14px; }
 .confirm label { display: flex; align-items: center; gap: 12px; margin: 0; padding: 10px 12px; min-height: 48px; color: var(--ink); font-size: 1rem; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 .confirm input { width: 26px; height: 26px; min-height: 26px; flex: none; padding: 0; accent-color: var(--ok); cursor: pointer; }
@@ -99,7 +113,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 .lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.88); display: none; align-items: center; justify-content: center; padding: 12px; z-index: 10; }
 .lightbox.open { display: flex; }
 .lightbox img { max-width: 100%; max-height: 100%; object-fit: contain; }
-@media (max-width: 520px) { .fields { grid-template-columns: 1fr; } .imgs.two { grid-template-columns: 1fr; } .imgs .front { order: 1; } .imgs .back { order: 2; } }
+@media (max-width: 520px) { .fields, .newperson { grid-template-columns: 1fr; } .imgs.two { grid-template-columns: 1fr; } .imgs .front { order: 1; } .imgs .back { order: 2; } }
 @media (prefers-reduced-motion: no-preference) { .tab, .done { transition: background .15s; } }
 </style>
 </head>
@@ -137,7 +151,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
       backText: "Text on the back", backHint: "Copy exactly what is written",
       date: "Date", dateHint: "1974, 1974-08, 1974-08-15 or 1970s",
       precision: "Precision", bound: "How firm", placeF: "Place", eventF: "Event", note: "Note",
-      rotation: "Rotation", turnRight: "Turn 90° right", turned: "Turned", degrees: "°", guessed: "guess, please check", rotHelp: "The photo and its back turn together. The preview is only a guess until Done.",
+      rotation: "Rotation", turnRight: "Turn 90° right", turned: "Turned", degrees: "°", guessed: "guess, please check", rotHelp: "The photo and its back turn together. The preview is only a guess until Done.", turnBackView: "Turn the back to read it (view only, not saved)",
+      people: "People", peopleHint: "Type a name or nickname", peopleHelp: "Only people named on the back or that you know. New people go to your private list when Claude applies the review.", remove: "Remove", addNew: "Add as a new person", newName: "Name", newBorn: "Year of birth (optional)", newAliases: "Other ways it is written, separated by commas", addPerson: "Add person", cancel: "Cancel",
       tone: "Tone", toneDefault: "Batch default", toneCandidate: "Gray version", toneIssue: { dark: "This print is very dark", bright: "This print is very light", flat: "This print has little contrast" }, toneOriginal: "Original", toneVersions: { mild: "Mild", strong: "Strong", mid: "Mid" }, toneHelp: "Pick a version with its button. Tap a photo to enlarge it. Only prints that are not clear get a choice.",
       confirm: "Mark this print as reviewed",
       confirmedPill: "reviewed", flaggedPill: "to check",
@@ -158,7 +173,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
       backText: "Texto en el reverso", backHint: "Copia exactamente lo que está escrito",
       date: "Fecha", dateHint: "1974, 1974-08, 1974-08-15 o 1970s",
       precision: "Precisión", bound: "Qué tan firme", placeF: "Lugar", eventF: "Evento", note: "Nota",
-      rotation: "Giro", turnRight: "Girar 90° a la derecha", turned: "Girada", degrees: "°", guessed: "suposición, revisa", rotHelp: "La foto y su reverso giran juntos. La vista previa es solo una guía hasta que termines.",
+      rotation: "Giro", turnRight: "Girar 90° a la derecha", turned: "Girada", degrees: "°", guessed: "suposición, revisa", rotHelp: "La foto y su reverso giran juntos. La vista previa es solo una guía hasta que termines.", turnBackView: "Girar el reverso para leerlo (solo para ver, no se guarda)",
+      people: "Personas", peopleHint: "Escribe un nombre o apodo", peopleHelp: "Solo personas nombradas en el reverso o que tú conoces. Las nuevas pasan a tu lista privada cuando Claude aplica la revisión.", remove: "Quitar", addNew: "Agregar como persona nueva", newName: "Nombre", newBorn: "Año de nacimiento (opcional)", newAliases: "Otras formas en que se escribe, separadas por comas", addPerson: "Agregar persona", cancel: "Cancelar",
       tone: "Tono", toneDefault: "Predeterminado del lote", toneCandidate: "Versión en gris", toneIssue: { dark: "Esta foto es muy oscura", bright: "Esta foto es muy clara", flat: "Esta foto tiene poco contraste" }, toneOriginal: "Original", toneVersions: { mild: "Suave", strong: "Fuerte", mid: "Media" }, toneHelp: "Elige una versión con su botón. Toca una foto para ampliarla. Solo las fotos poco claras tienen para elegir.",
       confirm: "Marcar esta foto como revisada",
       confirmedPill: "revisada", flaggedPill: "por revisar",
@@ -179,6 +195,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     tone_candidate: ["", "mild", "strong", "mid"]
   };
   var db = null, cards = [], edits = {}, view = "check", finished = false;
+  var NEW_PEOPLE = "new-people", listed = null, newPeople = [];
   var timers = {}, inFlight = {}, dirty = {};
   var $ = function (id) { return document.getElementById(id); };
 
@@ -198,6 +215,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     var out = {};
     FIELDS.forEach(function (f) { out[f] = e[f] !== undefined ? e[f] : (card[f] || ""); });
     out.confirmed = !!e.confirmed;
+    out.people = e.people !== undefined ? e.people : (card.people || []);
     return out;
   }
 
@@ -233,14 +251,19 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     if (!cur.confirmed && !flags.length) pill.hidden = true;
     art.appendChild(el("div", { "class": "card-head" }, [el("span", { "class": "cid", text: card.id + (card.size_cm ? " · " + card.size_cm.replace(" x ", " × ") + " cm" : "") }), pill]));
 
+    var rot = rotationControl(card, cur, art);
     var imgs = el("div", { "class": "imgs" + (card.front_url && card.back_url ? " two" : "") });
     [["back_url", T.back], ["front_url", T.front]].forEach(function (p) {
       if (!card[p[0]]) return;
+      var isFront = p[0] === "front_url";
       var img = el("img", { src: card[p[0]], alt: p[1] + " " + card.id, loading: "lazy", "class": "turnable" });
       img.dataset.base = card[p[0]];
-      var b = el("button", { type: "button", "aria-label": T.zoom + ": " + p[1] }, [img]);
+      img.dataset.side = isFront ? "front" : "back";
+      var b = el("button", { type: "button", "class": "zoom", "aria-label": T.zoom + ": " + p[1] }, [img]);
       b.addEventListener("click", function () { $("lightbox-img").src = img.src; $("lightbox").classList.add("open"); });
-      imgs.appendChild(el("div", { "class": p[0] === "front_url" ? "front" : "back" }, [el("div", { "class": "cap", text: p[1] }), b]));
+      // The turn button that counts sits under the front. The back only gets a small view-only one.
+      var cap = el("div", { "class": "capbar" }, [el("div", { "class": "cap", text: p[1] }), isFront ? null : rot.backBtn]);
+      imgs.appendChild(el("div", { "class": isFront ? "front" : "back" }, [cap, b, isFront ? rot.bar : null]));
     });
     art.appendChild(imgs);
 
@@ -285,9 +308,12 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     fields.appendChild(candSel);
     var picker = toneChoices(card, candSel);
     if (picker) fields.appendChild(picker);
-    fields.appendChild(rotationControl(card, cur, art));
+    if (HAS_PEOPLE) fields.appendChild(peopleControl(card, cur));
+    fields.appendChild(rot.hidden);
+    if (!card.front_url) fields.appendChild(el("div", { "class": "wide" }, [rot.bar]));
     add("note", T.note, input("note", "textarea"), true);
     art.appendChild(fields);
+    rot.sync(); // only now are the tone thumbnails part of the card, so they turn on load too
 
     var cb = el("input", { type: "checkbox", id: card.id + "-confirmed" });
     cb.checked = cur.confirmed;
@@ -295,6 +321,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 
     function onChange() { collect(card, art); }
     fields.querySelectorAll("input, select, textarea").forEach(function (n) {
+      if (n.closest(".peoplebox") && n.type !== "hidden") return; // typing a search is not an edit
       n.addEventListener("input", onChange); n.addEventListener("change", onChange);
     });
     cb.addEventListener("change", onChange);
@@ -318,36 +345,127 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     });
   }
 
-  function showTurn(art, delta) {
+  function showTurn(art, delta, backExtra) {
     art.querySelectorAll("img.turnable").forEach(function (img) {
       var base = img.dataset.base;
-      if (!delta) { img.src = base; return; }
-      turnedImage(base, delta).then(function (u) { img.src = u; });
+      var d = (delta + (img.dataset.side === "back" ? backExtra : 0)) % 360;
+      img.dataset.want = String(d);
+      if (!d) { img.src = base; return; }
+      turnedImage(base, d).then(function (u) { if (img.dataset.want === String(d)) img.src = u; });
     });
   }
 
+  // The saved rotation turns the front, its back and the gray thumbnails together. The small
+  // button on the back is only for reading it and is never saved.
   function rotationControl(card, cur, art) {
-    var box = el("div", { "class": "wide" });
-    box.appendChild(el("label", { text: T.rotation }));
     var hidden = el("input", { type: "hidden", id: card.id + "-rotation" });
     hidden.value = cur.rotation || "0";
     var state = el("span", { "class": "rotstate" });
     var guess = el("span", { "class": "rotguess", text: T.guessed });
     var btn = el("button", { type: "button", "class": "rotbtn", text: T.turnRight });
+    var backBtn = el("button", { type: "button", "class": "viewturn", text: "\u21BB", title: T.turnBackView, "aria-label": T.turnBackView });
+    var viewBack = 0;
     function sync() {
       var now = parseInt(hidden.value, 10) || 0, was = parseInt(card.rotation, 10) || 0;
       state.textContent = T.turned + " " + now + T.degrees;
       guess.hidden = !(card.rotation_source === "guess" && now === was);
-      showTurn(art, (now - was + 360) % 360);
+      showTurn(art, (now - was + 360) % 360, viewBack);
     }
     btn.addEventListener("click", function () {
       hidden.value = String(((parseInt(hidden.value, 10) || 0) + 90) % 360);
       sync();
       hidden.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    box.appendChild(el("div", { "class": "rotbox" }, [btn, state, guess, hidden]));
-    box.appendChild(el("div", { "class": "cap", text: T.rotHelp }));
-    sync();
+    backBtn.addEventListener("click", function () { viewBack = (viewBack + 90) % 360; sync(); });
+    var bar = el("div", { "class": "rotbox" }, [btn, state, guess]);
+    return { hidden: hidden, bar: bar, backBtn: backBtn, sync: sync };
+  }
+
+  // People: chips for the ids on this print, search over names and aliases, and a small form
+  // to add someone who is not in the list yet. The list itself lives with the owner.
+  function norm(s) { return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(); }
+  function allPeople() {
+    var seen = {};
+    return (listed || []).concat(newPeople).filter(function (p) { if (seen[p.id]) return false; seen[p.id] = 1; return true; });
+  }
+  function personId(name) {
+    var base = norm(name).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "person";
+    var taken = allPeople().map(function (p) { return p.id; }), id = base, n = 2;
+    while (taken.indexOf(id) >= 0) id = base + "-" + n++;
+    return id;
+  }
+  function saveNewPeople() { edits[NEW_PEOPLE] = { people: newPeople }; schedule(NEW_PEOPLE); }
+
+  function peopleControl(card, cur) {
+    var box = el("div", { "class": "wide peoplebox" });
+    var ids = (cur.people || []).slice();
+    var hidden = el("input", { type: "hidden", id: card.id + "-people" });
+    hidden.value = JSON.stringify(ids);
+    var chips = el("div", { "class": "chips" });
+    var q = el("input", { type: "text", id: card.id + "-people-q", autocomplete: "off", placeholder: T.peopleHint });
+    var sugg = el("div", { "class": "sugg" });
+    var form = el("div", { "class": "newperson" });
+    form.hidden = true;
+    box.appendChild(el("label", { "for": card.id + "-people-q", text: T.people }));
+    [chips, q, sugg, form, hidden, el("div", { "class": "cap", text: T.peopleHelp })].forEach(function (n) { box.appendChild(n); });
+
+    function nameOf(id) { var p = allPeople().filter(function (x) { return x.id === id; })[0]; return p ? p.name : id; }
+    function commit() { hidden.value = JSON.stringify(ids); hidden.dispatchEvent(new Event("change", { bubbles: true })); }
+    function drawChips() {
+      chips.textContent = "";
+      ids.forEach(function (id) {
+        var x = el("button", { type: "button", "class": "chipx", text: "\u00D7", "aria-label": T.remove + " " + nameOf(id) });
+        x.addEventListener("click", function () { ids = ids.filter(function (i) { return i !== id; }); drawChips(); commit(); });
+        chips.appendChild(el("span", { "class": "chip" }, [el("span", { text: nameOf(id) }), x]));
+      });
+    }
+    function add(id) {
+      if (ids.indexOf(id) < 0) { ids.push(id); drawChips(); commit(); }
+      q.value = ""; form.hidden = true; drawSugg();
+    }
+    function drawSugg() {
+      sugg.textContent = "";
+      var text = q.value.trim(), n = norm(text);
+      if (!n) return;
+      allPeople().filter(function (p) {
+        return ids.indexOf(p.id) < 0 && [p.name].concat(p.aliases || []).some(function (a) { return norm(a).indexOf(n) >= 0; });
+      }).slice(0, 6).forEach(function (p) {
+        var extra = (p.aliases || []).length ? " \u00B7 " + p.aliases.join(", ") : "";
+        var b = el("button", { type: "button", text: p.name + extra });
+        b.addEventListener("click", function () { add(p.id); });
+        sugg.appendChild(b);
+      });
+      var nb = el("button", { type: "button", "class": "newopt", text: "+ " + T.addNew + ": " + text });
+      nb.addEventListener("click", function () { openForm(text); });
+      sugg.appendChild(nb);
+    }
+    function openForm(text) {
+      form.textContent = "";
+      var f = { name: el("input", { type: "text", id: card.id + "-np-name", autocomplete: "off" }),
+                born: el("input", { type: "text", id: card.id + "-np-born", inputmode: "numeric", autocomplete: "off" }),
+                aliases: el("input", { type: "text", id: card.id + "-np-aliases", autocomplete: "off" }) };
+      f.name.value = text; f.aliases.value = text;
+      form.appendChild(el("div", { "class": "wide" }, [el("label", { "for": f.name.id, text: T.newName }), f.name]));
+      form.appendChild(el("div", {}, [el("label", { "for": f.born.id, text: T.newBorn }), f.born]));
+      form.appendChild(el("div", {}, [el("label", { "for": f.aliases.id, text: T.newAliases }), f.aliases]));
+      var ok = el("button", { type: "button", "class": "primary", text: T.addPerson });
+      var no = el("button", { type: "button", text: T.cancel });
+      form.appendChild(el("div", { "class": "wide row" }, [ok, no]));
+      ok.addEventListener("click", function () {
+        var name = f.name.value.trim();
+        if (!name) { f.name.focus(); return; }
+        var aliases = f.aliases.value.split(",").map(function (a) { return a.trim(); }).filter(Boolean);
+        var person = { id: personId(name), name: name, born: f.born.value.trim(), aliases: aliases };
+        newPeople.push(person);
+        saveNewPeople();
+        add(person.id);
+      });
+      no.addEventListener("click", function () { form.hidden = true; });
+      form.hidden = false;
+      f.name.focus();
+    }
+    q.addEventListener("input", drawSugg);
+    drawChips();
     return box;
   }
 
@@ -363,6 +481,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     opts.forEach(function (o) {
       var timg = el("img", { src: o[2], alt: o[1], loading: "lazy", "class": "turnable" });
       timg.dataset.base = o[2];
+      timg.dataset.side = "front";
       var zoom = el("button", { type: "button", "class": "tonezoom", "aria-label": T.zoom + " · " + o[1] }, [timg]);
       zoom.addEventListener("click", function () { $("lightbox-img").src = timg.src; $("lightbox").classList.add("open"); });
       var radio = el("input", { type: "radio", name: group, value: o[0] });
@@ -387,6 +506,8 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
       node.classList.toggle("edited", v !== orig);
       if (v !== orig) e[f] = v;
     });
+    var pnode = $(card.id + "-people");
+    if (pnode && pnode.value !== JSON.stringify(card.people || [])) e.people = JSON.parse(pnode.value);
     var cbox = $(card.id + "-confirmed");
     if (cbox.checked) e.confirmed = true;
     edits[card.id] = e;
@@ -435,9 +556,11 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     render();
   }
 
-  var DEFAULT_TONE = "";
+  var DEFAULT_TONE = "", HAS_PEOPLE = false;
   function applyMeta(meta) {
     T = STR[meta.lang] || STR.en;
+    HAS_PEOPLE = Array.isArray(meta.people);
+    listed = HAS_PEOPLE ? meta.people : null;
     DEFAULT_TONE = meta.default_tone || "";
     document.documentElement.lang = STR[meta.lang] ? meta.lang : "en";
     var title = meta.title || meta.batch || "";
@@ -474,6 +597,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
     applyMeta(meta);
     cards = res[1].docs.map(function (d) { return d.data(); }).sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
     res[2].docs.forEach(function (d) { edits[d.id] = d.data(); });
+    newPeople = (edits[NEW_PEOPLE] && edits[NEW_PEOPLE].people) || [];
     finished = res[3].exists && res[3].data().state === "done";
     $("loading").remove();
     $("tabs").hidden = false; $("bar").hidden = false;
