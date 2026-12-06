@@ -14,7 +14,10 @@ Status: early. Seven commands work, the others are planned. See `PROJECT.md`.
   detection on, no blank-page skipping. It is a dry run until `--apply`, refuses a
   folder that already has scans, and takes the scanner from `--device` or the
   `PHOTOPIPE_SCANNER` environment variable (see `scanimage -L`). It needs
-  `scanimage` (the SANE tools).
+  `scanimage` (the SANE tools). `--add` scans more prints into a batch that is already
+  paired, continuing the page numbers. `--prints N` fails the scan unless it has
+  exactly `2N` pages, and `--mixed-sizes` turns off the size warning for prints of
+  different sizes.
 - `photopipe.py pair <folder> [--apply]` renames `page_NNNN.jpg` from a duplex
   batch into `NNNN_front.jpg` and `NNNN_back.jpg` and writes `manifest.csv`. It
   decides which side is the photo by brightness, so it does not depend on the order

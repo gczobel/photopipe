@@ -30,7 +30,9 @@ still planned and comes after filing.
      were often set wrong. Flag it when it disagrees with the other prints in its
      batch.
    - `owner`: the owner looked at the print and decided.
-   - `batch`: taken from the batch note. Flag it if the picture contradicts it.
+   - `batch`: taken from the batch note, only when the note names a precise date for
+     every print. A rough era or a long span is context, not a date: leave the date
+     empty and let the owner set it in the review.
    - `inferred`: Claude's suggestion from the picture (clothes, cars, film look).
      Always flagged in `needs_check` until the owner confirms it.
 

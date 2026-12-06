@@ -39,9 +39,14 @@ Nothing private lives in this repo. Take locations from the user or the environm
    Run `scan <batch>` and show the dry run. After they confirm, run it with `--apply`.
    "Document feeder out of documents" at the end is normal. `scan` refuses a folder
    that already has scans and warns about almost-black or odd-sized pages (a misfeed).
-   If a print was left in the feeder, scan it into a scratch folder, check it, then
-   copy the pages in under the next page numbers. Never scan into a folder that has
-   pages.
+   More prints for a batch that is already paired (a mini-set, often of other sizes):
+   ask how many prints are in the feeder, then run
+   `scan <batch> --add --prints N --mixed-sizes`. `--add` continues the numbering and
+   never touches the old scans, `--prints N` fails the scan unless there are exactly
+   `2N` pages (a missed or double-fed print), and `--mixed-sizes` silences the size
+   warning. It still refuses a folder with unpaired pages: pair them first. Then
+   continue with `pair`, `classify` and the steps below for the new prints only.
+   A print left in the feeder is a mini-set of one.
 
 2. **Pair.**
    Run `pair <batch>` (dry run) and show the result. If it says STOPPED, report the
@@ -71,6 +76,10 @@ Nothing private lives in this repo. Take locations from the user or the environm
      picture is `inferred`, and an `inferred` or `batch` date is always listed in
      `needs_check`. If no source gives a date, leave it empty. Never present a guess
      as read from the back.
+   - **Batch era is context, not a date.** When the batch note gives only a rough era
+     or the batch spans a long time, do not copy it into each print (no `batch` source,
+     no `circa` filler). Leave `date` empty and let the owner date the print in the
+     review page. Only a back, an imprint or the owner gives a date.
    - A printed date is a claim. If it disagrees with the other prints in the batch,
      flag it. If day and month could be swapped, flag it. Copy the date as printed.
    - Front imprints are read only when the batch note has `read-imprints: auto`.
