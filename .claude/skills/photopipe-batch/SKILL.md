@@ -16,7 +16,10 @@ Nothing private lives in this repo. Take locations from the user or the environm
 - **Batch folder**: where the scans go, for example `<private-root>/Raw/<batch>/`.
   Ask the user for it if you do not already know it. Never invent a path.
   Scan settings are in `build_scan_command` in `photopipe.py`.
-- **Scanner**: `PHOTOPIPE_SCANNER` or `--device`. `scanimage -L` lists devices.
+- **Scanner**: `PHOTOPIPE_SCANNER` or `--device`. `scanimage -L` lists devices. Never
+  guess one: the wrong backend (`airscan`) scans but has no `--duplex`. If the variable
+  is not set, look for the user's own note on the scanner (the device name is in it), or
+  ask them to set the variable in their environment.
 - **Transcription guide** (optional): a private file with names, places and spelling
   conventions. Ask for its location in step 0 and read it before step 4, so names on
   the backs can be resolved. Never copy any of its
@@ -29,7 +32,9 @@ Nothing private lives in this repo. Take locations from the user or the environm
    rough era, place, event, the origin in free text (a box number if they have one),
    whether the whole batch is black and white (`default_tone: bw`, otherwise
    `color`), whether fronts carry printed date imprints (`read-imprints: auto`,
-   default off), and where the transcription guide is. Every item can be skipped. Write the answers at the top of
+   default off), and where the transcription guide is. Every item can be skipped. **Folder access**: a session can only write in the folders
+   it was given. Before scanning, ask the user to run `/add-dir <batch folder>`, or the
+   first upload or write fails after all the work is done. Write the answers at the top of
    `batch.yaml` in the batch folder (format below). Never ask for family names here.
 
 1. **Scan** (a human loads the feeder).
@@ -91,10 +96,13 @@ Nothing private lives in this repo. Take locations from the user or the environm
      chooses whether the tint stays. When unset, the batch `default_tone` applies.
    - `rotation`: degrees clockwise that turn the scan upright (0, 90, 180, 270). Run
      `rotate <batch>` (dry run), then `--apply`, for a first guess from the date imprint,
-     falling back to 180 because prints are fed top edge down. It is only a guess and is
-     marked `rotation_source: guess`. If you look at a front and see it is turned another
-     way, set `rotation` yourself and leave `rotation_source` empty. Run it before
-     `cards`; the owner corrects it with the button on the review page.
+     falling back to 180 because prints are fed top edge down. It is only a starting
+     value, marked `rotation_source: guess`. It finds orange imprints only, and has missed
+     gray ones and imprints away from the edge. **Your reading of each front decides**:
+     look at every front the dry run lists as "no signal", and at a sample of the others,
+     and set `rotation` yourself (leave `rotation_source` empty) wherever it is wrong.
+     Run it before the first `cards`: the first review must not show turned prints. The
+     owner corrects the rest with the button on the review page.
 
 5. **Review in the artifact page** (the owner answers there, not in the chat).
    Language: use the language the user is writing in, English (`en`) or Spanish
@@ -104,17 +112,25 @@ Nothing private lives in this repo. Take locations from the user or the environm
    1. Run `cards <batch>`. It writes `<batch>/working/cards/`: `cards.json` and one small
       cropped back and one front per print, turned by `rotation`, named with the batch-qualified id
       (`b001-0007`). The ids restart at 1 in every batch, so always use the qualified one.
-   2. Publish `review/page.html` from this repo with `publish_files` (title: the batch id
+   2. `cards` also writes `working/cards/publish-plan.json`: the uploads (groups of 10)
+      and the documents (groups of 50) with `{{url:NAME}}` where an image URL goes. Use
+      it for steps 2 and 3 instead of writing them by hand.
+      Publish `review/page.html` from this repo with `publish_files` (title: the batch id
       plus a word for the page, in the user's language) if there is no review artifact for
       this batch yet, then `declare_capabilities` with `{"db": {}, "user": {}, "assets": {}}`.
       For a later round, reuse the same artifact.
-   3. Upload the images with `upload_asset` (10 files a call). With `db_write` (50 ops a
-      call) write `batch/meta` (`lang`, `title` = the batch id and its name, `batch`,
+   3. Upload each group of the plan with `upload_asset`, put the `/_blob/<id>` it returns
+      in place of each `{{url:NAME}}`, fill the two `FILL` values and write each group with
+      `db_write`. The plan holds `batch/meta` (`lang`, `title` = the batch id and its name, `batch`,
       `origin`, `era`, `place`, `event`), one `cards/<id>` per card (the card from
       `cards.json` plus `order`, `back_url`, `front_url` = `/_blob/<id>`, and `tone_urls` =
       `{mild, strong, mid}` of `/_blob/<id>` for a card that has `tone_options`) and
       `status/review` = `{"state": "open"}`. Never put private text in the artifact title.
-   4. Tell the user the link and that the page saves as they type and has a button
+   4. **Look at it before you tell anyone.** Open the page in a browser (the Chrome tool
+      or `terminal-browser`) and check one card: back and front the right way up and the
+      same size class, no overflow, the tone choice and corrected color showing where
+      they should. There is no automated test of the page. Fix it before the user sees it.
+      Then tell the user the link and that the page saves as they type and has a button
       "Done". Do not ask the questions in the chat. Put every open question in the
       cards (`needs_check`) so the page asks it once.
    5. Wait. This session is not woken by a database write, so check `status/review`
@@ -128,7 +144,24 @@ Nothing private lives in this repo. Take locations from the user or the environm
    Keep a list of what the user has already answered, and never ask it again. Anything
    still open goes into the next round of cards, once.
 
-6. **Tone check** (only for black-and-white fronts, and before step 5's `cards`).
+6. **Color fix** (color fronts only, after `rotate` is checked, before step 5's `cards`).
+   Old color prints drift with age and with the lab. Fix them from two sources: an AI
+   reading of the colors of a test photo, given its date, saying which drift is expected
+   for that era; and the owner's eye, which decides how it looks on screen.
+   Ask the owner for a test photo, unless they prefer to skip the step. Show one round of
+   3 variants in a single image. The owner picks one and you make another round of 3
+   around the pick, as many rounds as needed. The step ends when the owner says
+   "this one". Then apply the fix to the batch, check a contact sheet with originals and
+   corrected side by side, and make the corrected one the default on the review page.
+   The scans are never touched. Commands: `color-trial <batch> --photo <id>` writes
+   3 variants in one image and a JSON of their recipes (`--axis warmth|tint|red|gamma`,
+   `--step`); the next round is `--around <trial json> --pick <letter>`. When the owner
+   says "this one", `color-apply <batch> --recipe <trial json> --pick <letter> --prints
+   <ids>` (dry run, then `--apply`) writes the corrected fronts and contact sheets, and
+   `cards` then shows the corrected front. Method, pitfalls and what went wrong in b002
+   are in `docs/color-tuning.md`. Read it before the first round.
+
+7. **Tone check** (only for black-and-white fronts, and before step 5's `cards`).
    Ask the user whether this batch, or some prints in it, are black and white. The
    `tone` command runs on every front in the folder, so use it only on a batch of
    black-and-white prints (or a folder holding just those fronts).
@@ -143,11 +176,16 @@ Nothing private lives in this repo. Take locations from the user or the environm
    corner, because `tone` only does global levels. Nothing is invented. The scans are
    never touched. The tint (sepia) question stays in `needs_check`.
 
-7. **Stop.**
+8. **Stop.**
    Report counts, how many entries have `needs_check`, and what needs the user. The
-   user reviews `batch.yaml` next (a review page is planned). Rotation, the color fix,
-   local repairs and filing into `year/event` are not built yet. The next batch does
+   user reviews `batch.yaml` next (a review page is planned). Local repairs and filing into `year/event` are not built yet. The next batch does
    not start before this one is finished.
+
+## Ideas from the owner
+
+When the owner proposes a step or a change to the workflow (a calibration print, a new
+check), record it at once as a GitHub issue, or in `PROJECT.md` if it is a decision,
+with its state (proposed, accepted, dropped and why). Do not leave it in the chat.
 
 ## batch.yaml
 

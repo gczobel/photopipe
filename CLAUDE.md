@@ -20,6 +20,9 @@ the rules and the pipeline. This repo is public.
 - Atomic commits in Conventional Commits format. A fix for something a review
   catches gets its own commit.
 - Tests must pass before every commit and before a merge.
+- When delegating to another agent: say which files have other open PRs (for example
+  `review/page.html`), tell it to work only in its own branch or worktree and never
+  `git checkout main` there, and to `git merge origin/main` before opening its PR.
 - Standing permission from the owner: Claude may commit, push, open PRs, merge its
   own PRs and manage issues in this repo, without asking each time. Limits:
   - Merge only PRs authored from the owner's account, only when tests pass.

@@ -11,11 +11,16 @@
             writing) and contact sheets into <folder>/working/review/.
   cards     Read batch.yaml and write working/cards/: small front and back images
             (turned by each print's `rotation`)
-            and cards.json, the data for the interactive review page.
+            and cards.json, the data for the interactive review page, and
+            publish-plan.json, the uploads and documents to publish it.
   apply-review  Apply the owner's edits (a JSON file from the review page) to
             batch.yaml. Checks everything first, keeps batch.yaml.bak.
   rotate    Guess how far each front must turn to stand upright and record it as
             `rotation` in batch.yaml, marked as a guess. Dry run unless --apply.
+  color-trial  Three color variants of one print in a single image, from a recipe
+            (parameters in JSON). --around makes the next round around a pick.
+  color-apply  Apply a chosen recipe to fronts: corrected copies in working/color/ and
+            contact sheets. `cards` then shows the corrected front.
   tone      Black-and-white fronts: analyse a small copy of each NNNN_front.jpg,
             then write three gray candidates to <folder>/working/. Dry run
             unless --apply. Plain levels and gamma, nothing is invented.
@@ -478,6 +483,45 @@ def print_card_id(batch_data, entry):
     return f"{batch_data.get('batch', 'batch')}-{entry['id']}"
 
 
+PLAN_UPLOADS_PER_CALL = 10  # upload_asset takes this many files a call
+PLAN_WRITES_PER_CALL = 50  # db_write takes this many documents a call
+
+
+def build_publish_plan(cards_dir, meta, cards):
+    """The uploads and documents the review artifact needs, with URLs left to fill in.
+
+    Every `{{url:NAME}}` is the /_blob/<id> that upload_asset returns for the file NAME.
+    """
+    def ph(name):
+        return "{{url:" + name + "}}"
+
+    names, docs = [], []
+    for order, card in enumerate(cards, 1):
+        data = {k: v for k, v in card.items()
+                if k not in ("front_image", "back_image", "tone_options")}
+        data["order"] = order
+        for side in ("back", "front"):
+            if card.get(f"{side}_image"):
+                names.append(card[f"{side}_image"])
+                data[f"{side}_url"] = ph(card[f"{side}_image"])
+        if card.get("tone_options"):
+            data["tone_urls"] = {k: ph(v) for k, v in card["tone_options"].items()}
+            names.extend(card["tone_options"].values())
+        docs.append({"path": f"cards/{card['id']}", "data": data})
+    title = f"FILL: {meta.get('batch', '')} and a word"
+    first = {"path": "batch/meta", "data": {"lang": "FILL: en or es", "title": title, **meta}}
+    docs = [first, *docs, {"path": "status/review", "data": {"state": "open"}}]
+    files = [{"path": str(Path(cards_dir) / n), "name": n} for n in names]
+    n_up, n_wr = PLAN_UPLOADS_PER_CALL, PLAN_WRITES_PER_CALL
+    return {
+        "how": "Upload each group with upload_asset, replace every {{url:NAME}} in documents "
+               "with the /_blob/<id> returned for NAME, then write each group of documents "
+               "with db_write. Fill the two FILL values in batch/meta.",
+        "uploads": [files[i:i + n_up] for i in range(0, len(files), n_up)],
+        "documents": [docs[i:i + n_wr] for i in range(0, len(docs), n_wr)],
+    }
+
+
 def cmd_cards(args):
     folder = Path(args.folder)
     yaml, data, path = load_batch(folder)
@@ -518,6 +562,10 @@ def cmd_cards(args):
                 card["tone_issue"] = choices[str(entry["id"])]
         for side in ("front", "back"):
             src = folder / f"{entry['id']}_{side}.jpg"
+            fixed = folder / "working" / "color" / f"{entry['id']}_front.jpg"
+            if side == "front" and fixed.exists():
+                src = fixed  # the color fix is the default; the scan itself is untouched
+                card["color_fixed"] = "yes"
             if src.exists():
                 if side == "back":
                     im, _ = review_copy(src)
@@ -528,6 +576,8 @@ def cmd_cards(args):
                 card[f"{side}_image"] = f"{cid}_{side}.jpg"
         cards.append(card)
     (out / "cards.json").write_text(json.dumps({"meta": meta, "cards": cards}, indent=1))
+    (out / "publish-plan.json").write_text(
+        json.dumps(build_publish_plan(out, meta, cards), indent=1))
     if sized:  # only ever adds a missing size_cm; keeps the comments in the file
         shutil.copy2(path, path.with_name("batch.yaml.bak"))
         with path.open("w") as fh:
@@ -619,9 +669,9 @@ def cmd_apply_review(args):
 # ---------------------------------------------------------------- rotate
 
 ROTATE_LONG_SIDE = 600  # px, long side of the analysis copy
-IMPRINT_BAND = 0.15  # fraction of the print, from each edge, searched for an imprint
+IMPRINT_BAND = 0.25  # fraction of the print, from each edge, searched for an imprint
 IMPRINT_MIN_PX = 40  # orange pixels needed in a band before it counts as a signal
-IMPRINT_DOMINANCE = 2.0  # the best edge needs this many times the next one
+IMPRINT_ASPECT = 1.5  # the imprint must be this many times longer than it is thick
 # The edge where the imprint sits is the bottom of the upright print. Turning the scan
 # clockwise by this many degrees moves that edge to the bottom.
 IMPRINT_EDGE_ROTATION = {"bottom": 0, "right": 90, "top": 180, "left": 270}
@@ -629,19 +679,32 @@ DEFAULT_ROTATION = 180  # prints are fed top edge down
 
 
 def imprint_edge(path):
-    """The edge of a front (as scanned) that carries an orange or yellow imprint, or None."""
+    """The edge of a front (as scanned) that carries an orange or yellow imprint, or None.
+
+    The imprint is a line of text, so it is long and thin and sits along one edge, but
+    not always touching it. Take the orange pixels in the outer frame, find the long
+    axis of their bounding box (that picks top/bottom or left/right) and the half of
+    the print they sit in (that picks the edge). An ambiguous or square cluster is
+    no signal. Gray or faded imprints are not found: the reading of each print decides.
+    """
     a = np.asarray(load_small(path, ROTATE_LONG_SIDE)).astype(int)
     r, g, b = a[..., 0], a[..., 1], a[..., 2]
     orange = (r > 170) & (r - b > 90) & (g > 60) & (r - g > 15) & (g - b > 25)
     h, w = orange.shape
     bh, bw = max(1, int(h * IMPRINT_BAND)), max(1, int(w * IMPRINT_BAND))
-    bands = {"top": orange[:bh], "bottom": orange[-bh:],
-             "left": orange[:, :bw], "right": orange[:, -bw:]}
-    counts = sorted(((int(m.sum()), k) for k, m in bands.items()), reverse=True)
-    (best, edge), (second, _) = counts[0], counts[1]
-    if best < IMPRINT_MIN_PX or best < IMPRINT_DOMINANCE * second:
+    frame = np.zeros_like(orange)
+    frame[:bh], frame[-bh:], frame[:, :bw], frame[:, -bw:] = True, True, True, True
+    ys, xs = np.nonzero(orange & frame)
+    if len(ys) < IMPRINT_MIN_PX:
         return None
-    return edge
+    lo_y, hi_y = np.percentile(ys, [2, 98])
+    lo_x, hi_x = np.percentile(xs, [2, 98])
+    span_y, span_x = hi_y - lo_y + 1, hi_x - lo_x + 1
+    if span_x >= IMPRINT_ASPECT * span_y:  # a line running across: top or bottom
+        return "bottom" if ys.mean() > h / 2 else "top"
+    if span_y >= IMPRINT_ASPECT * span_x:  # a line running down: left or right
+        return "right" if xs.mean() > w / 2 else "left"
+    return None
 
 
 def guess_rotation(path):
@@ -670,6 +733,10 @@ def cmd_rotate(args):
             todo.append((entry, *guess_rotation(front)))
     for entry, deg, note in todo:
         print(f"{entry['id']}: rotation {deg}  ({note})")
+    blind = [e["id"] for e, _, note in todo if "no signal" in note]
+    if blind:
+        print(f"\nNo signal for {len(blind)} prints ({', '.join(blind)}): look at each front "
+              "and set `rotation` from what you see. The default is only a start.")
     if not args.apply:
         print(f"\nDry run: {len(todo)} guesses, batch.yaml not changed. "
               "Add --apply to record them.")
@@ -775,6 +842,160 @@ def cmd_scan(args):
               "before pairing.")
         return 1
     print(f"\nScanned {len(pages)} pages into {folder}. Next: pair {folder}")
+    return 0
+
+
+# ---------------------------------------------------------------- color
+
+COLOR_DEFAULT = {"r": 1.0, "g": 1.0, "b": 1.0, "gamma": 1.0, "red_desat": 0.0}
+COLOR_AXES = ("warmth", "tint", "red", "gamma")
+COLOR_STEP = 0.06  # default size of one step between variants
+COLOR_THUMB = 700  # px, long side of one variant on a trial image
+RED_HUE_WIDTH = 40  # PIL hue units (0..255) around red/magenta that are desaturated
+
+
+def read_recipe(path, pick=None):
+    """A recipe from a JSON file: one recipe, or a trial file with A/B/C and `pick`."""
+    data = json.loads(Path(path).read_text())
+    if pick:
+        data = data[pick.upper()]
+    unknown = set(data) - set(COLOR_DEFAULT)
+    if unknown:
+        raise ValueError(f"unknown recipe fields: {sorted(unknown)}")
+    return {**COLOR_DEFAULT, **{k: float(v) for k, v in data.items()}}
+
+
+def apply_recipe(im, recipe):
+    """Return a color-corrected copy. Per-channel gains, gamma, and a separate
+    desaturation of red and magenta hues (never mixed into the white balance)."""
+    a = np.asarray(im.convert("RGB"), dtype=np.float32) / 255.0
+    a = np.clip(a * np.array([recipe["r"], recipe["g"], recipe["b"]], dtype=np.float32), 0, 1)
+    if recipe["gamma"] != 1.0:
+        a = a ** (1.0 / recipe["gamma"])
+    out = Image.fromarray((a * 255 + 0.5).astype(np.uint8))
+    if recipe["red_desat"]:
+        hsv = np.asarray(out.convert("HSV")).copy()
+        hue = hsv[..., 0].astype(np.float32)
+        dist = np.minimum(hue, 255 - hue)  # distance from red, wrapping around
+        weight = np.clip(1 - dist / RED_HUE_WIDTH, 0, 1)
+        hsv[..., 1] = (hsv[..., 1] * (1 - recipe["red_desat"] * weight)).astype(np.uint8)
+        out = Image.fromarray(hsv, "HSV").convert("RGB")
+    return out
+
+
+def vary_recipe(base, axis, step):
+    """Three recipes A, B, C around `base`: one step down, the base, one step up."""
+    out = {}
+    for letter, k in zip("ABC", (-1, 0, 1), strict=True):
+        r = dict(base)
+        if axis == "warmth":  # red up and blue down is warmer
+            r["r"], r["b"] = base["r"] * (1 + k * step), base["b"] * (1 - k * step)
+        elif axis == "tint":  # green up is greener, down is magenta
+            r["g"] = base["g"] * (1 + k * step)
+        elif axis == "red":  # less red and magenta saturation going up
+            r["red_desat"] = min(1.0, max(0.0, base["red_desat"] + k * step))
+        else:
+            r["gamma"] = base["gamma"] * (1 + k * step)
+        out[letter] = {key: round(v, 4) for key, v in r.items()}
+    return out
+
+
+def label_image(im, text):
+    from PIL import ImageDraw
+    im = im.copy()
+    draw = ImageDraw.Draw(im)
+    draw.rectangle((0, 0, 40, 30), fill=(0, 0, 0))
+    draw.text((12, 8), text, fill=(255, 255, 255))
+    return im
+
+
+def cmd_color_trial(args):
+    folder = Path(args.folder)
+    front = folder / f"{args.photo}_front.jpg"
+    if not front.exists():
+        print(f"No {front.name} in {folder}.")
+        return 1
+    _yaml, data, _ = load_batch(folder)
+    entry = next((e for e in (data or {}).get("prints") or []
+                  if str(e["id"]) == args.photo), {})
+    base = dict(COLOR_DEFAULT)
+    if args.around:
+        try:
+            base = read_recipe(args.around, args.pick)
+        except (OSError, ValueError, KeyError) as err:
+            print(f"Cannot read the recipe: {err}")
+            return 1
+    variants = vary_recipe(base, args.axis, args.step)
+    # Always the upright print, so any region the owner points at is where they see it.
+    small = rotate_upright(load_small(front, COLOR_THUMB), entry_rotation(entry))
+    tiles = [label_image(apply_recipe(small, rec), letter) for letter, rec in variants.items()]
+    sheet = Image.new("RGB", (sum(t.width for t in tiles) + 8 * (len(tiles) - 1), small.height),
+                      (255, 255, 255))
+    x = 0
+    for t in tiles:
+        sheet.paste(t, (x, 0))
+        x += t.width + 8
+    out = folder / "working" / "color"
+    out.mkdir(parents=True, exist_ok=True)
+    n = 1 + max([int(m.group(1)) for p in out.glob("trial_*.json")
+                 if (m := re.match(r"trial_(\d+)\.json$", p.name))] or [0])
+    sheet.save(out / f"trial_{n:02d}.jpg", quality=90)
+    (out / f"trial_{n:02d}.json").write_text(json.dumps(variants, indent=1))
+    for letter, rec in variants.items():
+        print(f"{letter}: {json.dumps(rec)}")
+    print(f"\nWrote {out / f'trial_{n:02d}.jpg'} and {out / f'trial_{n:02d}.json'}. "
+          "For the next round: --around that json --pick <letter>. Scans untouched.")
+    return 0
+
+
+def cmd_color_apply(args):
+    folder = Path(args.folder)
+    try:
+        recipe = read_recipe(args.recipe, args.pick)
+    except (OSError, ValueError, KeyError) as err:
+        print(f"Cannot read the recipe: {err}")
+        return 1
+    _yaml, data, path = load_batch(folder)
+    if data is None or not data.get("prints"):
+        print(f"No prints in {path}. Write batch.yaml first (see the skill).")
+        return 1
+    wanted = {i.strip() for i in args.prints.split(",")} if args.prints else None
+    todo = [e for e in data["prints"]
+            if (wanted is None or str(e["id"]) in wanted)
+            and (folder / f"{e['id']}_front.jpg").exists()]
+    ids = [str(e["id"]) for e in todo]
+    print(f"Recipe {json.dumps(recipe)} on {len(todo)} fronts: {', '.join(ids)}")
+    if wanted and wanted - set(ids):
+        print(f"Not found: {', '.join(sorted(wanted - set(ids)))}")
+        return 1
+    if not args.apply:
+        print("\nDry run. Add --apply to write corrected copies into working/color/.")
+        return 0
+    out = folder / "working" / "color"
+    out.mkdir(parents=True, exist_ok=True)
+    pairs = []
+    for entry in todo:
+        src = folder / f"{entry['id']}_front.jpg"
+        with Image.open(src) as im:
+            dpi = im.info.get("dpi")
+            fixed = apply_recipe(im, recipe)
+        kwargs = {"dpi": dpi} if dpi else {}
+        fixed.save(out / f"{entry['id']}_front.jpg", quality=95, **kwargs)
+        rot = entry_rotation(entry)
+        pairs.append((rotate_upright(load_small(src, 300), rot),
+                      rotate_upright(load_small(out / f"{entry['id']}_front.jpg", 300), rot)))
+    (out / "recipe.json").write_text(json.dumps(recipe, indent=1))
+    per = 6  # print pairs per contact sheet row group
+    for n, i in enumerate(range(0, len(pairs), per), 1):
+        group = pairs[i:i + per]
+        cell = 300
+        sheet = Image.new("RGB", (2 * cell + 8, (cell + 8) * len(group)), (255, 255, 255))
+        for row, (orig, fixed) in enumerate(group):
+            sheet.paste(orig, (0, row * (cell + 8)))
+            sheet.paste(fixed, (cell + 8, row * (cell + 8)))
+        sheet.save(out / f"contact_{n:02d}.jpg", quality=85)
+    print(f"\nWrote {len(todo)} corrected fronts and contact sheets (original left, corrected "
+          f"right) into {out}. `cards` now shows the corrected front. Scans untouched.")
     return 0
 
 
@@ -942,6 +1163,22 @@ def main(argv=None):
                    help="write candidates for every front, not only the unclear ones")
     t.add_argument("--apply", action="store_true")
     t.set_defaults(fn=cmd_tone)
+    ct = sub.add_parser("color-trial")
+    ct.add_argument("folder")
+    ct.add_argument("--photo", required=True, help="print id, for example 0009")
+    ct.add_argument("--around", help="recipe JSON (or an earlier trial JSON with --pick)")
+    ct.add_argument("--pick", help="letter A, B or C of a trial JSON")
+    ct.add_argument("--axis", choices=COLOR_AXES, default="warmth")
+    ct.add_argument("--step", type=float, default=COLOR_STEP,
+                    help="size of one step between variants (default %(default)s)")
+    ct.set_defaults(fn=cmd_color_trial)
+    ca = sub.add_parser("color-apply")
+    ca.add_argument("folder")
+    ca.add_argument("--recipe", required=True, help="recipe JSON (or a trial JSON with --pick)")
+    ca.add_argument("--pick", help="letter A, B or C of a trial JSON")
+    ca.add_argument("--prints", help="comma-separated print ids (default: every front)")
+    ca.add_argument("--apply", action="store_true")
+    ca.set_defaults(fn=cmd_color_apply)
     args = ap.parse_args(argv)
     return args.fn(args)
 
