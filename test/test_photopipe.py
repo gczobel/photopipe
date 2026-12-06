@@ -141,7 +141,8 @@ class FakeRun:
     def __call__(self, cmd, **_kwargs):
         self.calls.append(cmd)
         batch = next(a for a in cmd if a.startswith("--batch="))
-        for n in range(1, self.pages + 1):
+        start = int(next(a for a in cmd if a.startswith("--batch-start=")).split("=")[1])
+        for n in range(start, start + self.pages):
             make_page(batch.removeprefix("--batch=") % n, dark=n % 2 == 0)
         return type("R", (), {"returncode": self.returncode})()
 
@@ -204,6 +205,60 @@ def test_scan_refuses_a_box_with_paired_scans(tmp_path, fake_scanner):
     make_page(tmp_path / "0001_front.jpg", dark=True)
     assert photopipe.main(["scan", str(tmp_path), "--device", "d", "--apply"]) == 1
     assert fake_scanner.calls == []
+
+
+def test_scan_add_continues_a_paired_batch(tmp_path, fake_scanner):
+    make_page(tmp_path / "0001_front.jpg", dark=False)
+    make_page(tmp_path / "0001_back.jpg", dark=True)
+    args = ["scan", str(tmp_path), "--device", "d", "--add", "--apply"]
+    assert photopipe.main(args) == 0
+    assert "--batch-start=3" in fake_scanner.calls[0]
+    assert (tmp_path / "page_0003.jpg").exists()
+    assert (tmp_path / "0001_front.jpg").exists()  # the old scans are untouched
+
+
+def test_scan_add_still_refuses_loose_pages(tmp_path, fake_scanner, capsys):
+    make_page(tmp_path / "0001_front.jpg", dark=False)
+    make_page(tmp_path / "page_0003.jpg", dark=False)
+    args = ["scan", str(tmp_path), "--device", "d", "--add", "--apply"]
+    assert photopipe.main(args) == 1
+    assert fake_scanner.calls == []
+
+
+def test_scan_add_needs_a_paired_batch(tmp_path, fake_scanner, capsys):
+    args = ["scan", str(tmp_path / "new"), "--device", "d", "--add", "--apply"]
+    assert photopipe.main(args) == 1
+    assert "nothing to add to" in capsys.readouterr().out
+    assert fake_scanner.calls == []
+
+
+def test_scan_prints_fails_when_the_page_count_is_not_twice_the_prints(
+    tmp_path, fake_scanner, capsys
+):
+    args = ["scan", str(tmp_path / "b"), "--device", "d", "--prints", "2", "--apply"]
+    assert photopipe.main(args) == 1  # 1 print scanned: 2 pages, 4 expected
+    assert "Expected 4 pages for 2 prints but got 2" in capsys.readouterr().out
+
+
+def test_scan_prints_passes_when_the_count_matches(tmp_path, fake_scanner):
+    args = ["scan", str(tmp_path / "b"), "--device", "d", "--prints", "1", "--apply"]
+    assert photopipe.main(args) == 0
+
+
+def test_scan_mixed_sizes_skips_the_size_warning(tmp_path, fake_scanner, monkeypatch, capsys):
+    fake_scanner.pages = 4
+    box = tmp_path / "b"
+    orig = fake_scanner.__call__
+
+    def run(cmd, **kw):
+        res = orig(cmd, **kw)
+        make_page(box / "page_0004.jpg", dark=True, size=(1200, 900))
+        return res
+
+    monkeypatch.setattr(photopipe.subprocess, "run", run)
+    args = ["scan", str(box), "--device", "d", "--mixed-sizes", "--apply"]
+    assert photopipe.main(args) == 0
+    assert "usual size" not in capsys.readouterr().out
 
 
 def test_scan_fails_without_scanimage(tmp_path, fake_scanner, monkeypatch, capsys):
