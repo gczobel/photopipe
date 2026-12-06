@@ -507,7 +507,8 @@ def cmd_cards(args):
             for name in TONE_CANDIDATES:
                 src = folder / "working" / f"{entry['id']}_front_{name}.jpg"
                 if src.exists():
-                    rotate_upright(load_small(src, TONE_THUMB), rot).save(out / f"{cid}_tone_{name}.jpg", quality=85)
+                    thumb = rotate_upright(load_small(src, TONE_THUMB), rot)
+                    thumb.save(out / f"{cid}_tone_{name}.jpg", quality=85)
                     options[name] = f"{cid}_tone_{name}.jpg"
             if options:
                 card["tone_options"] = options
