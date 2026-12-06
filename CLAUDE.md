@@ -35,7 +35,8 @@ needs sudo (installing `exiftool` and the like). Stop and ask for these.
 
 ## Run
 
-`python3 -I photopipe.py <command> <folder>`. Raw scans are only ever renamed by
+`uv run python -I photopipe.py <command> <folder>`, from the repo folder (the
+dependencies live in `.venv`, built from `uv.lock`). Raw scans are only ever renamed by
 `pair --apply`, never rewritten or deleted.
 
 ## Infrastructure: reuse before building

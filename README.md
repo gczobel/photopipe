@@ -5,7 +5,7 @@ sheet-fed scanner. It turns a batch of scans into front and back pairs, finds th
 backs that have writing, and leaves the rest of the work (reading the notes,
 color, dates, import into a photo library) to later steps.
 
-Status: early. Four commands work, the others are planned. See `PROJECT.md`.
+Status: early. Seven commands work, the others are planned. See `PROJECT.md`.
 
 ## What it does today
 
@@ -23,20 +23,36 @@ Status: early. Four commands work, the others are planned. See `PROJECT.md`.
 - `photopipe.py classify <folder> [--debug DIR]` labels each back `blank`, `marked`
   or `review`. It compares each pixel with the paper around it, ignores the blue
   channel because yellowing paper absorbs blue, drops dust by size, and looks for
-  clusters of letter-sized marks.
+  clusters of letter-sized marks. A back that looks blank gets a second pass for
+  faint pencil, and is then labelled `review` and marked `FAINT writing`.
+- `photopipe.py review <folder>` writes small copies of every back into
+  `<folder>/working/review/`, with the paper tone divided out so faint writing shows,
+  cropped to the writing, plus contact sheets of 12.
+- `photopipe.py cards <folder>` reads `batch.yaml` and writes `<folder>/working/cards/`
+  (`cards.json` and small front and back images, named like `b001-0007`) for the
+  interactive review page `review/page.html`, which the `photopipe-batch` skill
+  publishes as an artifact.
+- `photopipe.py apply-review <folder> --edits FILE` applies the owner's edits from that
+  page to `batch.yaml`. It checks everything first, changes nothing if one edit is
+  bad, keeps `batch.yaml.bak` and keeps the comments in the file.
 - `photopipe.py tone <folder> [--channel luma|red|green|blue] [--apply]` is for
   black-and-white fronts. It measures a small copy of each `NNNN_front.jpg`, sets the
   black and white points from percentiles, and writes three gray candidates (`mild`,
   `strong`, `mid`) plus `tone_params.csv` into `<folder>/working/`. Dry run until
   `--apply`. It warns when highlights are blown out, because levels cannot bring that
   detail back. Plain levels and gamma, nothing is invented. It runs on every front in
-  the folder, so use it on a batch of black-and-white prints.
+  the folder, so use it on a batch of black-and-white prints. It also prints a tint
+  (mean red minus mean blue) and flags sepia fronts as `TINTED`.
 
 Raw scans are only renamed, never rewritten. Nothing is deleted.
 
 ## Requirements
 
-Python 3 with `numpy` and `Pillow`. Run it as `python3 -I photopipe.py ...`.
+Python 3.12 or newer with `numpy`, `Pillow` and `ruamel.yaml`, installed in `.venv` from
+`uv.lock` (`uv sync`). Run it from the repo folder as
+`uv run python -I photopipe.py ...`. Without `uv`, `.venv/bin/python -I photopipe.py ...`
+does the same once `.venv` exists. The system `python3` is not enough, because it lacks
+`ruamel.yaml`.
 
 ## Privacy
 
