@@ -105,7 +105,7 @@ usually in a bottom corner.
 ## Not built yet
 
 Reading and writing `batch.yaml` in the tool (the skill writes it by hand today),
-the print naming above, rotation, the color fix, the `bw-keep-tint` tone, reading
+the print naming above, turning the finished JPEG upright when filing (only the small review copies are turned today), the color fix, the `bw-keep-tint` tone, reading
 `tone` from `batch.yaml`, local repairs (a washed-out area), crop-to-the-writing for
 reading, imprint detection, the filing step, the review page, and the library import.
 

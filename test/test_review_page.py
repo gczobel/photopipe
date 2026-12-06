@@ -141,3 +141,53 @@ def test_cards_carry_gray_options_only_for_prints_the_tone_step_flagged(batch):
     assert cards[1]["tone_issue"] == "dark"
     assert set(cards[1]["tone_options"]) == set(photopipe.TONE_CANDIDATES)
     assert (out / "b001-0002_tone_mild.jpg").exists()
+
+
+def set_rotation(folder, value):
+    text = (folder / "batch.yaml").read_text().replace(
+        '    date_source: back\n', f'    date_source: back\n    rotation: {value}\n')
+    (folder / "batch.yaml").write_text(text)
+
+
+def test_cards_rotate_front_and_back_together(batch):
+    set_rotation(batch, 90)  # 400 x 300 scans: a quarter turn makes them 300 x 400
+    assert photopipe.main(["cards", str(batch)]) == 0
+    out = batch / "working" / "cards"
+    for side in ("front", "back"):
+        turned = Image.open(out / f"b001-0001_{side}.jpg")
+        assert turned.width < turned.height
+        same = Image.open(out / f"b001-0002_{side}.jpg")
+        assert same.width > same.height
+    cards = json.loads((out / "cards.json").read_text())["cards"]
+    assert [c["rotation"] for c in cards] == ["90", "0"]
+
+
+def test_cards_turn_clockwise_and_never_touch_the_scan(batch):
+    im = Image.new("RGB", (400, 300), (255, 255, 255))
+    im.paste((255, 0, 0), (0, 0, 40, 40))  # red mark in the top-left corner
+    im.save(batch / "0002_front.jpg", quality=100)
+    before = (batch / "0002_front.jpg").read_bytes()
+    text = (batch / "batch.yaml").read_text().replace(
+        '    back_text: ""\n', '    back_text: ""\n    rotation: 90\n')
+    (batch / "batch.yaml").write_text(text)
+    assert photopipe.main(["cards", str(batch)]) == 0
+    out = Image.open(batch / "working/cards/b001-0002_front.jpg").convert("RGB")
+    # a clockwise quarter turn moves the top-left corner to the top-right
+    r, g, _ = out.getpixel((out.width - 5, 5))
+    assert r > 200 and g < 80
+    assert (batch / "0002_front.jpg").read_bytes() == before
+
+
+def test_apply_sets_rotation_as_a_number_and_marks_the_owner(batch):
+    edits = write_edits(batch, {"b001-0001": {"rotation": "180"}})
+    assert photopipe.main(["apply-review", str(batch), "--edits", edits]) == 0
+    text = (batch / "batch.yaml").read_text()
+    assert "rotation: 180" in text
+    assert "rotation_source: owner" in text
+
+
+@pytest.mark.parametrize("value", ["45", "left", "-90", 90])
+def test_a_bad_rotation_stops_everything(batch, value):
+    path = write_edits(batch, {"b001-0001": {"rotation": value}})
+    assert photopipe.main(["apply-review", str(batch), "--edits", path]) == 1
+    assert (batch / "batch.yaml").read_text() == BATCH
