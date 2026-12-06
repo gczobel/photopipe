@@ -539,7 +539,7 @@ def cmd_apply_review(args):
 
 # ---------------------------------------------------------------- scan
 
-def build_scan_command(device, folder):
+def build_scan_command(device, folder, start=1):
     """The scanimage command for one batch. Settings are in PROJECT.md.
 
     No blank-page skipping on purpose: it breaks the front/back pairing.
@@ -549,10 +549,10 @@ def build_scan_command(device, folder):
             "--resolution", "600", "--scan-area", "Auto Detect",
             "--double-feed-detection", "Thin",
             "--format=jpeg", f"--batch={Path(folder) / 'page_%04d.jpg'}",
-            "--batch-print"]
+            f"--batch-start={start}", "--batch-print"]
 
 
-def check_scanned_pages(folder, pages):
+def check_scanned_pages(folder, pages, mixed_sizes=False):
     """Warnings about pages that look like a feeder misfeed.
 
     An all-black page, or a page whose size is far from the median one, is
@@ -568,7 +568,7 @@ def check_scanned_pages(folder, pages):
             warnings.append(f"{name} is almost black (brightness {mean:.3f}): "
                             "probably a misfeed. Look at it before pairing.")
     median = float(np.median(list(sizes.values())))
-    for name, px in sizes.items():
+    for name, px in ({} if mixed_sizes else sizes).items():
         if abs(px - median) > SIZE_OUTLIER * median:
             warnings.append(f"{name} is {px / median:.1f}x the usual size: "
                             "check it before pairing.")
@@ -582,13 +582,21 @@ def cmd_scan(args):
         print("No scanner device. Pass --device or set PHOTOPIPE_SCANNER "
               "(see `scanimage -L`).")
         return 1
-    if folder.is_dir() and any(PAGE_RE.match(p.name) or PAIR_RE.match(p.name)
-                               for p in folder.iterdir()):
-        print(f"{folder} already has scans. Use a new folder for a new batch; "
+    existing = list(folder.iterdir()) if folder.is_dir() else []
+    if any(PAGE_RE.match(p.name) for p in existing) or (
+            not args.add and any(PAIR_RE.match(p.name) for p in existing)):
+        print(f"{folder} already has scans. Use a new folder for a new batch, or "
+              "pair the loose pages and use --add; nothing was scanned.")
+        return 1
+    if args.add and not any(PAIR_RE.match(p.name) for p in existing):
+        print(f"{folder} has no paired scans, so there is nothing to add to; "
               "nothing was scanned.")
         return 1
-    cmd = build_scan_command(device, folder)
+    done = len({m.group(1) for p in existing if (m := PAIR_RE.match(p.name))})
+    cmd = build_scan_command(device, folder, start=2 * done + 1)
     print("Command:", " ".join(cmd))
+    if args.prints:
+        print(f"Expecting {args.prints} prints = {2 * args.prints} pages.")
     if not args.apply:
         print("\nDry run. Load the feeder, then add --apply to scan.")
         return 0
@@ -609,8 +617,13 @@ def cmd_scan(args):
     if not pages:
         print("scanimage finished but wrote no pages. Is the feeder loaded?")
         return 1
-    for warning in check_scanned_pages(folder, pages):
+    for warning in check_scanned_pages(folder, pages, args.mixed_sizes):
         print("WARNING:", warning)
+    if args.prints and len(pages) != 2 * args.prints:
+        print(f"Expected {2 * args.prints} pages for {args.prints} prints but got "
+              f"{len(pages)}: a print was missed or fed twice. Look at the new pages "
+              "before pairing.")
+        return 1
     print(f"\nScanned {len(pages)} pages into {folder}. Next: pair {folder}")
     return 0
 
@@ -746,6 +759,13 @@ def main(argv=None):
     sc = sub.add_parser("scan")
     sc.add_argument("folder", help="new batch folder, e.g. Raw/b001")
     sc.add_argument("--device", help="scanimage device name")
+    sc.add_argument("--add", action="store_true",
+                    help="scan more prints into a batch that is already paired")
+    sc.add_argument("--prints", type=int,
+                    help="how many prints are in the feeder; the scan fails if the "
+                         "page count is not twice this")
+    sc.add_argument("--mixed-sizes", action="store_true",
+                    help="prints differ in size: skip the size-outlier warning")
     sc.add_argument("--apply", action="store_true")
     sc.set_defaults(fn=cmd_scan)
     t = sub.add_parser("tone")
