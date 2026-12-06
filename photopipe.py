@@ -411,12 +411,27 @@ EDIT_ENUMS = {
     "date_bound": {"", "exact", "circa", "not-after", "not-before"},
     "tone": {"", "color", "bw", "bw-keep-tint"},
     "tone_candidate": {"", "mild", "strong", "mid"},
+    "rotation": {"0", "90", "180", "270"},
 }
 EDIT_TEXT = {"back_text", "date", "date_note", "event", "event_note", "place", "note"}
 EDIT_FIELDS = EDIT_TEXT | set(EDIT_ENUMS) | {"confirmed"}
 CARD_FIELDS = ("back_text", "date", "date_precision", "date_bound", "date_source", "date_note",
                "event", "event_note", "place", "note", "tone", "tone_candidate", "size_cm",
-               "needs_check")
+               "rotation", "rotation_source", "needs_check")
+
+
+def entry_rotation(entry):
+    """Degrees clockwise that turn the scan upright: 0, 90, 180 or 270 (0 when unset)."""
+    try:
+        deg = int(entry.get("rotation") or 0)
+    except (TypeError, ValueError):
+        return 0
+    return deg if deg in (0, 90, 180, 270) else 0
+
+
+def rotate_upright(im, degrees):
+    """Return a copy turned `degrees` clockwise. Only ever used on small copies."""
+    return im.rotate(-degrees, expand=True) if degrees else im
 
 
 def load_batch(folder):
@@ -478,6 +493,8 @@ def cmd_cards(args):
             value = entry.get(field)
             card[field] = [str(v) for v in value or []] if field == "needs_check" else str(
                 value or "")
+        rot = entry_rotation(entry)
+        card["rotation"] = str(rot)
         front = folder / f"{entry['id']}_front.jpg"
         if front.exists() and not entry.get("size_cm"):
             size = print_size_cm(front)
@@ -490,7 +507,7 @@ def cmd_cards(args):
             for name in TONE_CANDIDATES:
                 src = folder / "working" / f"{entry['id']}_front_{name}.jpg"
                 if src.exists():
-                    load_small(src, TONE_THUMB).save(out / f"{cid}_tone_{name}.jpg", quality=85)
+                    rotate_upright(load_small(src, TONE_THUMB), rot).save(out / f"{cid}_tone_{name}.jpg", quality=85)
                     options[name] = f"{cid}_tone_{name}.jpg"
             if options:
                 card["tone_options"] = options
@@ -502,6 +519,7 @@ def cmd_cards(args):
                     im, _ = review_copy(src)
                 else:
                     im = load_small(src, FRONT_LONG_SIDE)
+                im = rotate_upright(im, rot)  # back and front turn together
                 im.save(out / f"{cid}_{side}.jpg", quality=85)
                 card[f"{side}_image"] = f"{cid}_{side}.jpg"
         cards.append(card)
@@ -558,7 +576,10 @@ def apply_edits(batch_data, edits):
             value = value.strip() if name != "back_text" else value.rstrip("\n")
             if str(entry.get(name) or "") == value:
                 continue
-            if name == "date":
+            if name == "rotation":
+                entry["rotation_source"] = "owner"
+                value = int(value)
+            elif name == "date":
                 entry["date_source"] = "owner"
                 value = DoubleQuotedScalarString(value)
             elif name == "back_text":
