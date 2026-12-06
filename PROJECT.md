@@ -65,7 +65,8 @@ Reasons that are easy to lose:
   private `transcription-guide.md` outside this repo.
 - Tone: `tone` only does global levels and gamma, so a local problem such as one
   washed-out corner stays. Color prints get a per-channel levels stretch tuned on
-  real prints (not built).
+  real prints with the owner, in rounds of 3 variants (see `docs/color-tuning.md`).
+  The method is written; the `color-trial` command is not built.
 - Filing happens once, after review. The finished JPEG goes to `<year>/<event>/`
   with the exact date and the transcription in a sidecar. Only the best known
   precision names the folder: `1987/`, or `1960s/` when only the decade is known.
@@ -105,7 +106,7 @@ usually in a bottom corner.
 ## Not built yet
 
 Reading and writing `batch.yaml` in the tool (the skill writes it by hand today),
-the print naming above, turning the finished JPEG upright when filing (only the small review copies are turned today), the color fix, the `bw-keep-tint` tone, reading
+the print naming above, turning the finished JPEG upright when filing (only the small review copies are turned today), the `color-trial` command, the `bw-keep-tint` tone, reading
 `tone` from `batch.yaml`, local repairs (a washed-out area), crop-to-the-writing for
 reading, imprint detection, the filing step, the review page, and the library import.
 

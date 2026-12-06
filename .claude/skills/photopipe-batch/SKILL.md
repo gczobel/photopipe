@@ -128,7 +128,19 @@ Nothing private lives in this repo. Take locations from the user or the environm
    Keep a list of what the user has already answered, and never ask it again. Anything
    still open goes into the next round of cards, once.
 
-6. **Tone check** (only for black-and-white fronts, and before step 5's `cards`).
+6. **Color fix** (color fronts only, after `rotate`, before step 5's `cards`).
+   Old color prints drift with age and with the lab. Fix them from two sources: an AI
+   reading of the colors of a test photo, given its date, saying which drift is expected
+   for that era; and the owner's eye, which decides how it looks on screen.
+   Ask the owner for a test photo, unless they prefer to skip the step. Show one round of
+   3 variants in a single image. The owner picks one and you make another round of 3
+   around the pick, as many rounds as needed. The step ends when the owner says
+   "this one". Then apply the fix to the batch, check a contact sheet with originals and
+   corrected side by side, and make the corrected one the default on the review page.
+   The scans are never touched. Method, pitfalls and what went wrong in b002 are in
+   `docs/color-tuning.md`. Read it before the first round.
+
+7. **Tone check** (only for black-and-white fronts, and before step 5's `cards`).
    Ask the user whether this batch, or some prints in it, are black and white. The
    `tone` command runs on every front in the folder, so use it only on a batch of
    black-and-white prints (or a folder holding just those fronts).
@@ -143,10 +155,9 @@ Nothing private lives in this repo. Take locations from the user or the environm
    corner, because `tone` only does global levels. Nothing is invented. The scans are
    never touched. The tint (sepia) question stays in `needs_check`.
 
-7. **Stop.**
+8. **Stop.**
    Report counts, how many entries have `needs_check`, and what needs the user. The
-   user reviews `batch.yaml` next (a review page is planned). Rotation, the color fix,
-   local repairs and filing into `year/event` are not built yet. The next batch does
+   user reviews `batch.yaml` next (a review page is planned). Local repairs and filing into `year/event` are not built yet. The next batch does
    not start before this one is finished.
 
 ## batch.yaml
