@@ -1,6 +1,6 @@
 ---
 name: photopipe-batch
-description: Run one batch of old prints through photopipe: batch note, scan, pair, classify, then read the backs into batch.yaml with proposed dates, events and tone. Use when the user wants to scan or process a batch (or box) of prints, digitise prints, or read the writing on the backs; also for "nuevo lote", "lote nuevo" or "escanear un lote". Not for editing one photo or for questions about the tool itself. Stops for the steps only a human can do.
+description: Run one batch of old family prints through photopipe: scan, pair, classify, then read the writing on the backs into batch.yaml with dates, events and people. Make sure to use this whenever the user says "nuevo lote", "lote nuevo", "new batch", or talks about scanning, digitising or processing a batch, box or pile of old photos or prints (fotos impresas, escanear, el alimentador, las espaldas), even if they give no folder or details. Not for fixing one image, editing people.yaml alone, CI or code questions, or cleaning folders. Stops for the steps only a human can do.
 ---
 
 # Run one batch through photopipe
