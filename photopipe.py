@@ -16,7 +16,9 @@
             The private people list: --people or PHOTOPIPE_PEOPLE.
   apply-review  Apply the owner's edits (a JSON file from the review page) to
             batch.yaml, and any new people to the people list. Checks everything
-            first, keeps batch.yaml.bak and people.yaml.bak.
+            first, keeps batch.yaml.bak and a dated people.yaml.<date>.bak.
+  people    match / add / alias: look up a written name in the private people list, add a
+            new person, or record another spelling of a listed one. Keeps comments and a .bak.
   rotate    Guess how far each front must turn to stand upright and record it as
             `rotation` in batch.yaml, marked as a guess. Dry run unless --apply.
   color-trial  Three color variants of one print in a single image, from a recipe
@@ -34,12 +36,15 @@ copies into working/ and never touches the scans.
 """
 import argparse
 import csv
+import difflib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import unicodedata
+from datetime import date
 from pathlib import Path
 
 import numpy as np
@@ -549,9 +554,25 @@ def flow_list(items):
     return seq
 
 
+def today():
+    return date.today().isoformat()
+
+
+def back_up_people(path):
+    """Copy the list to people.yaml.YYYY-MM-DD.bak before the day's first change.
+
+    Later changes the same day leave it alone, so it holds the list as it was before that
+    day's edits; one file per day makes a history the cleanup can go back to.
+    """
+    backup = path.with_name(f"{path.name}.{today()}.bak")
+    if not backup.exists():
+        shutil.copy2(path, backup)
+    return backup
+
+
 def append_people(path, yaml, data, new):
-    """Add new people to the private list, keeping its comments. Keeps people.yaml.bak."""
-    shutil.copy2(path, path.with_name(path.name + ".bak"))
+    """Add new people to the private list, keeping its comments and a dated backup."""
+    back_up_people(path)
     for person in new:
         entry = CommentedMap()
         entry["id"] = person["id"]
@@ -622,6 +643,113 @@ def age_flags(entry, people, lang="en"):
         elif years[0] - year > MAX_AGE:
             out.append(text["old"].format(**fields))
     return out
+
+
+def norm_name(text):
+    """Lowercase without accents or surrounding space, for comparing written names."""
+    plain = unicodedata.normalize("NFD", str(text or ""))
+    return "".join(c for c in plain if not unicodedata.combining(c)).lower().strip()
+
+
+def person_slug(name, taken):
+    base = re.sub(r"[^a-z0-9]+", "-", norm_name(name)).strip("-") or "person"
+    pid, n = base, 2
+    while pid in taken:
+        pid, n = f"{base}-{n}", n + 1
+    return pid
+
+
+def person_spellings(person):
+    return [person["name"], *(person.get("aliases") or [])]
+
+
+CLOSE_CUTOFF = 0.78  # similarity above which a misspelling is offered as "close"
+
+
+def match_name(written, people):
+    """How a name written on a back fits the list: (kind, [(id, spelling)]).
+
+    kind is "match" (one person), "ambiguous" (several), "close" (a near spelling of
+    someone: Peres for Pérez) or "none". Close is a suggestion, never an automatic match.
+    """
+    want = norm_name(written)
+    exact = [p["id"] for p in people if want in {norm_name(s) for s in person_spellings(p)}]
+    if len(exact) == 1:
+        return "match", [(exact[0], written)]
+    if exact:
+        return "ambiguous", [(i, written) for i in exact]
+    pieces = {want, *want.split()}
+    best = []
+    for person in people:
+        words = {norm_name(s) for s in person_spellings(person)}
+        words |= {w for s in list(words) for w in s.split()}
+        score, spelling = max(
+            ((difflib.SequenceMatcher(None, a, b).ratio(), b) for a in pieces for b in words
+             if len(a) > 2 and len(b) > 2), default=(0, ""))
+        if score >= CLOSE_CUTOFF:
+            best.append((score, person["id"], spelling))
+    best.sort(reverse=True)
+    return ("close", [(i, sp) for _, i, sp in best]) if best else ("none", [])
+
+
+def cmd_people(args):
+    path = people_path(args)
+    if not path:
+        print(NO_PEOPLE_LIST)
+        return 1
+    yaml, data, problems = load_people(path)
+    if problems:
+        print("STOPPED, people list:")
+        for problem in problems:
+            print("  -", problem)
+        return 1
+    people = data["people"]
+    if args.action == "match":
+        kind, found = match_name(args.name, people)
+        print(kind if kind == "none" else " ".join([kind] + [f"{i}" if kind != "close"
+              else f"{i} ({sp})" for i, sp in found]))
+        return 0
+    if args.action == "add":
+        name = args.name.strip()
+        if not name:
+            print("A person needs a name.")
+            return 1
+        kind, found = match_name(name, people)
+        if kind in ("match", "ambiguous") and not args.force:
+            print(f"{name!r} is already in the list as {', '.join(i for i, _ in found)}. "
+                  "Use that id, or --force if it is another person with the same name.")
+            return 1
+        pid = person_slug(name, {p["id"] for p in people})
+        append_people(path, yaml, data, [{"id": pid, "name": name, "born": args.born,
+                                          "aliases": args.alias, "note": args.note}])
+        print(pid)
+        return 0
+    person = next((p for p in people if p["id"] == args.id), None)  # alias
+    if person is None:
+        print(f"No person {args.id!r} in {path.name}.")
+        return 1
+    mine = {norm_name(s) for s in person_spellings(person)}
+    new = []
+    for spelling in args.spelling:
+        key = norm_name(spelling)
+        if not key or key in mine:
+            continue
+        for other in people:
+            if other is not person and key in {norm_name(s) for s in person_spellings(other)}:
+                print(f"{spelling!r} is already written for {other['id']}: "
+                      "not added, it would make two people look alike.")
+                return 1
+        mine.add(key)
+        new.append(spelling.strip())
+    if new:
+        back_up_people(path)
+        if person.get("aliases") is None:
+            person["aliases"] = flow_list([])
+        person["aliases"].extend(new)
+        with path.open("w") as fh:
+            yaml.dump(data, fh)
+    print(f"{person['id']}: added {len(new)} spellings")
+    return 0
 
 
 PLAN_UPLOADS_PER_CALL = 10  # upload_asset takes this many files a call
@@ -888,7 +1016,7 @@ def cmd_apply_review(args):
     print(f"Applied edits to {changed} prints. Previous file kept as batch.yaml.bak.")
     if new:
         print(f"Added {len(new)} people to {people_file} (previous file: "
-              f"{people_file.name}.bak).")
+              f"a dated {people_file.name}.<date>.bak).")
     return 0
 
 
@@ -1367,6 +1495,23 @@ def main(argv=None):
     ar.add_argument("--edits", required=True, help="JSON file of card id to edited fields")
     ar.add_argument("--people", help=f"private people list (default: ${PEOPLE_ENV})")
     ar.set_defaults(fn=cmd_apply_review)
+    pe = sub.add_parser("people", help="look up, add and extend the private people list")
+    pe_sub = pe.add_subparsers(dest="action", required=True)
+    pm = pe_sub.add_parser("match", help="how a written name fits the list")
+    pm.add_argument("name")
+    pa = pe_sub.add_parser("add", help="add a person; prints the new id")
+    pa.add_argument("--name", required=True)
+    pa.add_argument("--born", default="")
+    pa.add_argument("--alias", action="append", default=[])
+    pa.add_argument("--note", default="")
+    pa.add_argument("--force", action="store_true",
+                    help="add even if the name is already listed (another person, same name)")
+    pl = pe_sub.add_parser("alias", help="record other ways a listed person is written")
+    pl.add_argument("id")
+    pl.add_argument("spelling", nargs="+")
+    for each in (pm, pa, pl):
+        each.add_argument("--people", help=f"private people list (default: ${PEOPLE_ENV})")
+    pe.set_defaults(fn=cmd_people)
     ro = sub.add_parser("rotate")
     ro.add_argument("folder")
     ro.add_argument("--redo", action="store_true",
