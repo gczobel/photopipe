@@ -27,9 +27,10 @@ Nothing private lives in this repo. Take locations from the user or the environm
 - **People list** (optional): a private `people.yaml`, kept next to the guide, one entry per
   person with the ways their name is written on the backs. Ask for its location in step 0.
   The owner fills it once; from then on you maintain it (step 4, `people`).
-  Format and rules: `docs/people.md`. Its location is configuration: pass
-  `--people <file>` to `cards` and `apply-review`, or set `PHOTOPIPE_PEOPLE` (never a path
-  in the repo). It is what lets "Ana", "Ana P." and
+  Format and rules: `docs/people.md`. It is found by itself: the tool uses the
+  nearest `people.yaml` above the batch folder, so it belongs in the library folder (next
+  to `Raw/`). `--people <file>` overrides (never put a path in the repo). If there is none,
+  ask before creating one there. It is what lets "Ana", "Ana P." and
   "Anita" on different prints be recognised as one person. Same privacy rule as the
   guide: nothing from it goes into the repo.
 
@@ -99,7 +100,7 @@ Nothing private lives in this repo. Take locations from the user or the environm
    - `people`: ids from the people list for everyone named on the back (not for faces
      you think you recognise). **You keep the list up to date yourself; the owner does
      not fill it in batch by batch.** For each name you read on a back, run
-     `people match "<name>"` (with `--people` or `PHOTOPIPE_PEOPLE`), then decide with the
+     `people match "<name>"` (with `--batch <batch folder>`, also for `add` and `alias`), then decide with the
      whole back in front of you (relation words, surname, other names, the era):
      - `match <id>`: use that id.
      - `close <id> (<spelling>)`: a misspelling of a listed name (`Peres` for `Pérez`)
