@@ -41,7 +41,6 @@ people:
 
 @pytest.fixture
 def batch(tmp_path, monkeypatch):
-    monkeypatch.delenv("PHOTOPIPE_PEOPLE", raising=False)
     folder = tmp_path / "b001"
     folder.mkdir()
     (folder / "batch.yaml").write_text(BATCH)
@@ -53,7 +52,8 @@ def batch(tmp_path, monkeypatch):
 
 @pytest.fixture
 def people_file(tmp_path):
-    path = tmp_path / "people.yaml"
+    path = tmp_path / "private" / "people.yaml"  # not above the batch: found only when given
+    path.parent.mkdir()
     path.write_text(PEOPLE)
     return path
 
@@ -95,18 +95,31 @@ def test_cards_pass_the_list_to_the_review_without_private_extras(batch, people_
     assert plan["documents"][0][0]["data"]["people"] == meta["people"]
 
 
-def test_the_list_location_comes_from_the_environment(batch, people_file, monkeypatch):
-    monkeypatch.setenv("PHOTOPIPE_PEOPLE", str(people_file))
+def test_the_list_is_found_above_the_batch_folder(batch, people_file):
+    library = batch.parent
+    people_file.rename(library / "people.yaml")
     assert photopipe.main(["cards", str(batch)]) == 0
     assert len(cards_out(batch)["meta"]["people"]) == 2
 
 
-def test_the_option_beats_the_environment(batch, people_file, tmp_path, monkeypatch):
-    other = tmp_path / "other.yaml"
+def test_the_nearest_list_wins(batch, people_file, tmp_path):
+    (tmp_path / "people.yaml").write_text("people:\n  - id: zoe-diaz\n    name: Zoe Díaz\n")
+    (batch / "people.yaml").write_text(people_file.read_text())
+    assert photopipe.main(["cards", str(batch)]) == 0
+    assert cards_out(batch)["meta"]["people"][0]["id"] == "ana-perez"
+
+
+def test_the_option_beats_a_list_found_above(batch, people_file, tmp_path):
+    other = tmp_path / "people.yaml"
     other.write_text("people:\n  - id: zoe-diaz\n    name: Zoe Díaz\n")
-    monkeypatch.setenv("PHOTOPIPE_PEOPLE", str(other))
     assert photopipe.main(["cards", str(batch), "--people", str(people_file)]) == 0
     assert cards_out(batch)["meta"]["people"][0]["id"] == "ana-perez"
+
+
+def test_without_a_list_cards_say_so(batch, capsys):
+    assert photopipe.main(["cards", str(batch)]) == 0
+    assert "people.yaml" in capsys.readouterr().out
+    assert "people" not in cards_out(batch)["meta"]
 
 
 def test_cards_stop_when_the_list_is_missing(batch, tmp_path, capsys):
@@ -200,12 +213,11 @@ def test_people_edits_need_the_list_to_be_configured(batch, capsys):
     path = write_edits(batch, {"b001-0002": {"people": ["ana-perez"]}})
     assert photopipe.main(["apply-review", str(batch), "--edits", path]) == 1
     out = capsys.readouterr().out
-    assert "STOPPED" in out and "PHOTOPIPE_PEOPLE" in out
+    assert "STOPPED" in out and "people.yaml" in out
     assert (batch / "batch.yaml").read_text() == BATCH
 
 
-def test_edits_that_do_not_touch_people_never_need_the_list(batch, tmp_path, monkeypatch):
-    monkeypatch.setenv("PHOTOPIPE_PEOPLE", str(tmp_path / "missing.yaml"))
+def test_edits_that_do_not_touch_people_never_need_the_list(batch, tmp_path):
     path = write_edits(batch, {"b001-0002": {"note": "fine"}})
     assert photopipe.main(["apply-review", str(batch), "--edits", path]) == 0
 
@@ -374,10 +386,15 @@ def test_alias_refuses_a_spelling_that_belongs_to_someone_else(people_file, caps
     assert people_file.read_text() == PEOPLE
 
 
-def test_the_people_commands_need_the_list(monkeypatch, capsys):
-    monkeypatch.delenv("PHOTOPIPE_PEOPLE", raising=False)
+def test_the_people_commands_need_the_list(capsys):
     assert photopipe.main(["people", "match", "Ana"]) == 1
-    assert "PHOTOPIPE_PEOPLE" in capsys.readouterr().out
+    assert "people.yaml" in capsys.readouterr().out
+
+
+def test_the_people_commands_find_the_list_from_a_batch_folder(batch, people_file, capsys):
+    people_file.rename(batch.parent / "people.yaml")
+    assert photopipe.main(["people", "match", "Ana", "--batch", str(batch)]) == 0
+    assert capsys.readouterr().out.strip() == "match ana-perez"
 
 
 def test_the_backup_is_dated_and_keeps_the_list_as_it_was_before_that_days_changes(

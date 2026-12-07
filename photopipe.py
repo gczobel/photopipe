@@ -13,7 +13,7 @@
             (turned by each print's `rotation`)
             and cards.json, the data for the interactive review page, and
             publish-plan.json, the uploads and documents to publish it.
-            The private people list: --people or PHOTOPIPE_PEOPLE.
+            The private people list: --people, or the people.yaml above the batch folder.
   apply-review  Apply the owner's edits (a JSON file from the review page) to
             batch.yaml, and any new people to the people list. Checks everything
             first, keeps batch.yaml.bak and a dated people.yaml.<date>.bak.
@@ -493,17 +493,29 @@ def print_card_id(batch_data, entry):
 
 # ---------------------------------------------------------------- people
 # The private list (docs/people.md) lives outside this repo. Its location is
-# configuration: --people FILE, or the PHOTOPIPE_PEOPLE environment variable.
+# found as people.yaml in the batch folder or the nearest folder above it (the
+# library folder, next to Raw/), or given with --people FILE.
 
-PEOPLE_ENV = "PHOTOPIPE_PEOPLE"
+PEOPLE_FILE = "people.yaml"
 NEW_PEOPLE_KEY = "new-people"  # the review page keeps new people in edits/new-people
 PERSON_ID_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-NO_PEOPLE_LIST = f"no people list: pass --people FILE or set {PEOPLE_ENV}"
+PEOPLE_HELP = f"private people list (default: the nearest {PEOPLE_FILE} above the batch)"
+NO_PEOPLE_LIST = f"no people list: no {PEOPLE_FILE} in the batch folder or above it; pass --people"
 
 
 def people_path(args):
-    given = getattr(args, "people", None) or os.environ.get(PEOPLE_ENV)
-    return Path(given).expanduser() if given else None
+    """--people, else the nearest people.yaml from the batch folder upwards, else None."""
+    given = getattr(args, "people", None)
+    if given:
+        return Path(given).expanduser()
+    start = getattr(args, "folder", None) or getattr(args, "batch", None)
+    if not start:
+        return None
+    start = Path(start).expanduser().resolve()
+    for folder in (start, *start.parents):
+        if (folder / PEOPLE_FILE).is_file():
+            return folder / PEOPLE_FILE
+    return None
 
 
 def check_person(person, where):
@@ -807,6 +819,9 @@ def cmd_cards(args):
                 print("  -", problem)
             return 1
         people = pdata["people"]
+        print(f"People list: {people_file} ({len(people)} people)")
+    else:
+        print(f"No {PEOPLE_FILE} in {folder} or above it: cards carry no people.")
     out = folder / "working" / "cards"
     out.mkdir(parents=True, exist_ok=True)
     meta = {k: str(data.get(k) or "") for k in ("batch", "origin", "era", "place", "event",
@@ -994,6 +1009,8 @@ def cmd_apply_review(args):
     problems = []
     if people_file:
         pyaml, pdata, problems = load_people(people_file)
+        if not problems:
+            print(f"People list: {people_file}")
     if not problems:
         problems = validate_edits(edits, data, pdata["people"] if pdata else None)
     if problems:
@@ -1486,14 +1503,14 @@ def main(argv=None):
     r.set_defaults(fn=cmd_review)
     cd = sub.add_parser("cards")
     cd.add_argument("folder")
-    cd.add_argument("--people", help=f"private people list (default: ${PEOPLE_ENV})")
+    cd.add_argument("--people", help=PEOPLE_HELP)
     cd.add_argument("--lang", choices=sorted(AGE_FLAG), default="en",
                     help="language of the notes `cards` writes itself (default %(default)s)")
     cd.set_defaults(fn=cmd_cards)
     ar = sub.add_parser("apply-review")
     ar.add_argument("folder")
     ar.add_argument("--edits", required=True, help="JSON file of card id to edited fields")
-    ar.add_argument("--people", help=f"private people list (default: ${PEOPLE_ENV})")
+    ar.add_argument("--people", help=PEOPLE_HELP)
     ar.set_defaults(fn=cmd_apply_review)
     pe = sub.add_parser("people", help="look up, add and extend the private people list")
     pe_sub = pe.add_subparsers(dest="action", required=True)
@@ -1510,7 +1527,8 @@ def main(argv=None):
     pl.add_argument("id")
     pl.add_argument("spelling", nargs="+")
     for each in (pm, pa, pl):
-        each.add_argument("--people", help=f"private people list (default: ${PEOPLE_ENV})")
+        each.add_argument("--batch", help=f"a batch folder: use the {PEOPLE_FILE} found above it")
+        each.add_argument("--people", help=PEOPLE_HELP)
     pe.set_defaults(fn=cmd_people)
     ro = sub.add_parser("rotate")
     ro.add_argument("folder")
