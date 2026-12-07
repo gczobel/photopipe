@@ -42,7 +42,11 @@ Status: early. Seven commands work, the others are planned. See `PROJECT.md`.
 - `photopipe.py apply-review <folder> --edits FILE` applies the owner's edits from that
   page to `batch.yaml`. It checks everything first, changes nothing if one edit is
   bad, keeps `batch.yaml.bak` and keeps the comments in the file. People the owner added
-  on the page are appended to the people list (same option), with a `.bak`.
+  on the page are appended to the people list (same option), with a dated backup (`people.yaml.YYYY-MM-DD.bak`).
+- `photopipe.py people match NAME | add --name NAME | alias ID SPELLING...` looks up a written
+  name in the private people list (exact, ambiguous, a close misspelling, or none), adds a
+  new person, or records another spelling. The skill uses it to keep the list up to date
+  while it reads the backs. Keeps the list's comments and a dated backup, one per day taken before that day's first change; see `docs/people.md`.
 - `photopipe.py tone <folder> [--channel luma|red|green|blue] [--all] [--apply]` is for
   black-and-white fronts. It measures a small copy of each `NNNN_front.jpg`, sets the
   black and white points from percentiles, and marks `CHOOSE (dark|bright|flat)` on fronts

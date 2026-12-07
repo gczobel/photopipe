@@ -26,6 +26,7 @@ Nothing private lives in this repo. Take locations from the user or the environm
   contents into this repo, a commit, an issue or a PR.
 - **People list** (optional): a private `people.yaml`, kept next to the guide, one entry per
   person with the ways their name is written on the backs. Ask for its location in step 0.
+  The owner fills it once; from then on you maintain it (step 4, `people`).
   Format and rules: `docs/people.md`. Its location is configuration: pass
   `--people <file>` to `cards` and `apply-review`, or set `PHOTOPIPE_PEOPLE` (never a path
   in the repo). It is what lets "Ana", "Ana P." and
@@ -96,13 +97,28 @@ Nothing private lives in this repo. Take locations from the user or the environm
      flag it. If day and month could be swapped, flag it. Copy the date as printed.
    - Front imprints are read only when the batch note has `read-imprints: auto`.
    - `people`: ids from the people list for everyone named on the back (not for faces
-     you think you recognise). Match a written name only against the list's aliases. Two
-     people with the same first name are not the same person: if a name fits more than
-     one entry, or none, leave it out of `people` and add to `needs_check` ("name as
-     written: possible new person, or Ana the mother?"). A new person is proposed, never
-     added to the list by you. If the list gives a birth year and the print has a date,
-     say in `needs_check` when the age would be implausible ("a one-year-old in 1950 for
-     someone born in 1943"); do not change the date because of it.
+     you think you recognise). **You keep the list up to date yourself; the owner does
+     not fill it in batch by batch.** For each name you read on a back, run
+     `people match "<name>"` (with `--people` or `PHOTOPIPE_PEOPLE`), then decide with the
+     whole back in front of you (relation words, surname, other names, the era):
+     - `match <id>`: use that id.
+     - `close <id> (<spelling>)`: a misspelling of a listed name (`Peres` for `Pérez`)
+       is the same person when the context fits. Use the id and record the new spelling
+       with `people alias <id> "<spelling as written>"`. `back_text` stays as written;
+       the list holds the correct writing.
+     - `none`: a new person. Run `people add --name "<name as written, with a surname if
+       the back gives one>" --note "added from <print id>, check"` and use the id it
+       prints. If the back gives only a relation ("Abuela", "Tío") and no name, do not
+       add anyone: say in `people_note` and `needs_check` which relation it is.
+     - `ambiguous <id> <id>`: two entries fit. Pick one only if the back settles it
+       (a surname, a relation, who is next to whom); otherwise leave the name out of
+       `people` and put it in `needs_check`. This is the only case you ask about.
+     A bare first name that is already listed once is that person unless the back gives
+     a different surname or relation, in which case add a new person with the same name
+     (`--force`). Mistakes are cheap: the owner cleans the list up now and then, merging
+     or splitting people. A face you think you recognise is never a source. If the list
+     gives a birth year and the print has a date, `cards` flags an implausible age; do not
+     change the date because of it.
    - `event`: a short plain name, reused across years (`house`, `wedding`). Take it
      from the back or the batch note. If you only guess it from the picture, say so in
      `event_note` and list it in `needs_check`. Leave it empty rather than invent one.
@@ -156,7 +172,7 @@ Nothing private lives in this repo. Take locations from the user or the environm
       document id to document data in `<batch>/working/cards/edits.json`. Run
       `apply-review <batch> --edits <that file>` (with the people list when the owner
       added anyone: the page keeps new people in the document `new-people`, which
-      `apply-review` appends to the private list with a `.bak`). If it says STOPPED, show the reasons and
+      `apply-review` appends to the private list with a dated backup). If it says STOPPED, show the reasons and
       fix the data, never `batch.yaml` by hand. Report how many prints changed and carry on.
 
    Keep a list of what the user has already answered, and never ask it again. Anything

@@ -36,16 +36,24 @@ people:
 
 - A print's `people` holds ids of people **named on the back** or told by the owner. A
   face the agent thinks it recognises is not a source.
-- A name matches only through `aliases`. If it fits two entries ("Luis" twice) or none,
-  it is not guessed: it goes to `needs_check` and the owner decides.
-- The agent proposes new people and aliases. The owner adds them on the review page
-  (name, birth year, aliases); `apply-review` appends them to the list, keeping its
-  comments, with a `.bak`. Nobody merges two people on a guess.
+- The skill keeps the list up to date by itself while it reads the backs; the owner does
+  not fill it in per batch. `people match NAME` says whether a written name is an exact
+  match (name or alias), `ambiguous` (two entries fit), `close` (a near spelling, like
+  Peres for Pérez) or `none`. A close spelling is the same person when the back's
+  context fits, and `people alias ID SPELLING` records it. A name that is none gets
+  `people add` and a note saying where it came from. Only `ambiguous` that the back does
+  not settle goes to `needs_check`.
+- The owner can still add a person on the review page (name, birth year, aliases);
+  `apply-review` appends them. Everything the skill added carries a note "added from
+  <print>, check", so a cleanup now and then can find, merge or split them.
+  Nobody merges two people on a guess: merging is the owner's cleanup.
 - With a birth year and a print date, `cards` adds an implausible age to `needs_check`:
   a print dated before the birth year, or a person over 100. Decades, `circa` and
   `not-before` / `not-after` dates are judged by their widest range. A flag is a question,
   not a correction: the date is never changed because of an age. `--lang es` writes it in
   Spanish. It is added when the cards are built and not stored in `batch.yaml`.
+- The list is backed up as `people.yaml.YYYY-MM-DD.bak` before the first change of each day,
+  so cleanup can go back to the list as it was on any earlier day.
 - Ids never change, so a later rename or a new alias does not break old prints.
 
 ## Where it goes next
