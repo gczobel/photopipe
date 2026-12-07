@@ -1,6 +1,7 @@
 """Tests for the people list in `cards` and `apply-review`. Every name is made up."""
 
 import json
+from datetime import date
 
 import pytest
 from PIL import Image
@@ -55,6 +56,10 @@ def people_file(tmp_path):
     path = tmp_path / "people.yaml"
     path.write_text(PEOPLE)
     return path
+
+
+def dated_backup(people_file):
+    return people_file.with_name(f"people.yaml.{date.today().isoformat()}.bak")
 
 
 def cards_out(folder):
@@ -152,7 +157,7 @@ def test_apply_appends_a_new_person_and_keeps_the_list_comments(batch, people_fi
     assert "# list comment that must survive" in text and "# inline comment" in text
     assert "- id: eva-ruiz" in text and "aliases: [Eva, Evita]" in text
     assert 'born: "1950"' in text
-    assert people_file.with_name("people.yaml.bak").read_text() == PEOPLE
+    assert dated_backup(people_file).read_text() == PEOPLE
     assert "people: [eva-ruiz]" in (batch / "batch.yaml").read_text()
     # the file stays valid for the next run
     assert photopipe.main(["cards", str(batch), "--people", str(people_file)]) == 0
@@ -188,7 +193,7 @@ def test_a_bad_people_edit_stops_everything(batch, people_file, edits, capsys):
     assert "STOPPED" in capsys.readouterr().out
     assert (batch / "batch.yaml").read_text() == BATCH
     assert people_file.read_text() == PEOPLE
-    assert not people_file.with_name("people.yaml.bak").exists()
+    assert not dated_backup(people_file).exists()
 
 
 def test_people_edits_need_the_list_to_be_configured(batch, capsys):
@@ -289,3 +294,106 @@ def test_the_flag_follows_the_language_option(batch, people_file):
                            "--lang", "es"]) == 0
     [line] = cards_out(batch)["cards"][0]["needs_check"]
     assert "anterior" in line and "Ana Pérez" in line
+
+
+# ---- `people` subcommands: what the skill uses to keep the list up to date by itself
+
+def run_people(people_file, *args):
+    return photopipe.main(["people", *args, "--people", str(people_file)])
+
+
+def test_match_finds_an_exact_alias(people_file, capsys):
+    assert run_people(people_file, "match", "anita") == 0  # case and accents do not matter
+    assert capsys.readouterr().out.split() == ["match", "ana-perez"]
+
+
+def test_match_finds_a_close_spelling_but_does_not_call_it_a_match(people_file, capsys):
+    assert run_people(people_file, "match", "Gomes") == 0
+    out = capsys.readouterr().out
+    assert out.startswith("close") and "luis-gomez" in out
+
+
+def test_match_says_none_for_a_stranger(people_file, capsys):
+    assert run_people(people_file, "match", "Zacarías") == 0
+    assert capsys.readouterr().out.strip() == "none"
+
+
+def test_match_reports_every_person_a_shared_name_fits(people_file, capsys):
+    run_people(people_file, "add", "--name", "Ana Ruiz", "--alias", "Ana")
+    capsys.readouterr()
+    run_people(people_file, "match", "Ana")
+    assert capsys.readouterr().out.split() == ["ambiguous", "ana-perez", "ana-ruiz"]
+
+
+def test_add_creates_a_person_with_a_free_id_and_keeps_the_comments(people_file, capsys):
+    assert run_people(people_file, "add", "--name", "Eva Ruiz", "--alias", "Evita",
+                      "--note", "from b001-0007") == 0
+    assert capsys.readouterr().out.strip() == "eva-ruiz"
+    text = people_file.read_text()
+    assert "# list comment that must survive" in text and "# inline comment" in text
+    assert "aliases: [Evita]" in text and 'born: ""' in text
+    assert dated_backup(people_file).read_text() == PEOPLE
+    # the name itself is an alias, so the next print that writes "Eva Ruiz" finds her
+    run_people(people_file, "match", "Eva Ruiz")
+    assert capsys.readouterr().out.split() == ["match", "eva-ruiz"]
+
+
+def test_add_gives_a_second_person_with_the_same_name_a_new_id(people_file, capsys):
+    run_people(people_file, "add", "--name", "Eva Ruiz", "--force")
+    run_people(people_file, "add", "--name", "Eva Ruiz", "--force")
+    assert capsys.readouterr().out.split() == ["eva-ruiz", "eva-ruiz-2"]
+
+
+def test_add_refuses_a_name_already_in_the_list(people_file, capsys):
+    assert run_people(people_file, "add", "--name", "Ana Pérez") == 1
+    assert "ana-perez" in capsys.readouterr().out
+    assert people_file.read_text() == PEOPLE
+
+
+def test_add_needs_a_name(people_file):
+    assert run_people(people_file, "add", "--name", " ") == 1
+
+
+def test_alias_adds_a_spelling_once(people_file, capsys):
+    assert run_people(people_file, "alias", "luis-gomez", "Luiz", "luiz") == 0
+    text = people_file.read_text()
+    assert "aliases: [Luis, Luiz]" in text
+    assert "# list comment that must survive" in text
+    assert photopipe.main(["people", "match", "Luiz", "--people", str(people_file)]) == 0
+    assert "luis-gomez" in capsys.readouterr().out
+
+
+def test_alias_refuses_a_person_who_is_not_in_the_list(people_file):
+    assert run_people(people_file, "alias", "nobody", "X") == 1
+    assert people_file.read_text() == PEOPLE
+
+
+def test_alias_refuses_a_spelling_that_belongs_to_someone_else(people_file, capsys):
+    assert run_people(people_file, "alias", "luis-gomez", "Anita") == 1
+    assert "ana-perez" in capsys.readouterr().out
+    assert people_file.read_text() == PEOPLE
+
+
+def test_the_people_commands_need_the_list(monkeypatch, capsys):
+    monkeypatch.delenv("PHOTOPIPE_PEOPLE", raising=False)
+    assert photopipe.main(["people", "match", "Ana"]) == 1
+    assert "PHOTOPIPE_PEOPLE" in capsys.readouterr().out
+
+
+def test_the_backup_is_dated_and_keeps_the_list_as_it_was_before_that_days_changes(
+        people_file):
+    run_people(people_file, "add", "--name", "Eva Ruiz")
+    run_people(people_file, "add", "--name", "Zoe Díaz")
+    run_people(people_file, "alias", "luis-gomez", "Luiz")
+    # three changes, one backup: the state before the first change of the day
+    assert dated_backup(people_file).read_text() == PEOPLE
+    assert not people_file.with_name("people.yaml.bak").exists()
+
+
+def test_each_day_gets_its_own_backup(people_file, monkeypatch):
+    run_people(people_file, "add", "--name", "Eva Ruiz")
+    before_second_day = people_file.read_text()
+    monkeypatch.setattr(photopipe, "today", lambda: "2099-01-02")
+    run_people(people_file, "add", "--name", "Zoe Díaz")
+    assert people_file.with_name("people.yaml.2099-01-02.bak").read_text() == before_second_day
+    assert dated_backup(people_file).read_text() == PEOPLE
