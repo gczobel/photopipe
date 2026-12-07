@@ -1,6 +1,6 @@
 ---
 name: photopipe-batch
-description: Run one batch of old prints through photopipe: batch note, scan, pair, classify, then read the backs into batch.yaml with proposed dates, events and tone. Use when the user wants to scan or process a batch (or box) of prints, digitise prints, or read the writing on the backs. Stops for the steps only a human can do.
+description: Run one batch of old prints through photopipe: batch note, scan, pair, classify, then read the backs into batch.yaml with proposed dates, events and tone. Use when the user wants to scan or process a batch (or box) of prints, digitise prints, or read the writing on the backs; also for "nuevo lote", "lote nuevo" or "escanear un lote". Not for editing one photo or for questions about the tool itself. Stops for the steps only a human can do.
 ---
 
 # Run one batch through photopipe
@@ -9,24 +9,39 @@ Read `PROJECT.md` first. It holds the rules and the reasons. This skill is the o
 place the steps are written. It sequences the work and says where to stop. A batch is about 50 prints scanned in one
 session. It is not a physical box.
 
-## Configuration, never hard-coded
+## Start with no setup from the user
 
-Nothing private lives in this repo. Take locations from the user or the environment:
+"New batch", "scan a batch" or any description of prints is the whole request. Work out
+the rest yourself and ask only for what you cannot find. Do not ask for paths or
+conventions that are written here.
 
-- **Batch folder**: where the scans go, for example `<private-root>/Raw/<batch>/`.
-  Ask the user for it if you do not already know it. Never invent a path.
-  Scan settings are in `build_scan_command` in `photopipe.py`.
-- **Scanner**: `PHOTOPIPE_SCANNER` or `--device`. `scanimage -L` lists devices. Never
-  guess one: the wrong backend (`airscan`) scans but has no `--duplex`. If the variable
-  is not set, look for the user's own note on the scanner (the device name is in it), or
-  ask them to set the variable in their environment.
+- **Library folder**: the private folder that holds `Raw/`, `people.yaml` and
+  `transcription-guide.md`. Find it among the folders this session was given access to
+  (the one with a `Raw/` inside). If there is exactly one, use it without asking. If there
+  are none or several, ask once, and for a first run offer to create `Raw/` there.
+- **Batch id and folder**: `<library>/Raw/<next id>/`, where the next id continues the
+  numbering already in `Raw/` (`b003` after `b002`). Say which you chose.
+- **Transcription guide and people list**: `transcription-guide.md` and `people.yaml` in
+  the library folder. Read both if they exist. Never ask where they are; if one is
+  missing, carry on without it. For a missing people list, ask before creating an empty one in the
+  library folder.
+- **What the owner already said** (era, size, colour, place, how many prints) goes into
+  the batch note as given. Do not ask it again.
+
+Nothing private lives in this repo. Locations come from the folders above or the user:
+
+- **Batch folder**: where the scans go. Scan settings are in `build_scan_command` in
+  `photopipe.py`.
+- **Scanner**: `--device`, or `PHOTOPIPE_SCANNER` if the owner has set it. Otherwise run
+  `scanimage -L` and ignore the `airscan` backend (it scans but has no `--duplex`). If one
+  device is left, name it and ask the owner to confirm before scanning. Never pick one
+  silently.
 - **Transcription guide** (optional): a private file with names, places and spelling
-  conventions. Ask for its location in step 0 and read it before step 4, so names on
+  conventions. Read it before step 4, so names on
   the backs can be resolved. Never copy any of its
   contents into this repo, a commit, an issue or a PR.
 - **People list** (optional): a private `people.yaml`, kept next to the guide, one entry per
-  person with the ways their name is written on the backs. Ask for its location in step 0.
-  The owner fills it once; from then on you maintain it (step 4, `people`).
+  person with the ways their name is written on the backs. The owner fills it once; from then on you maintain it (step 4, `people`).
   Format and rules: `docs/people.md`. It is found by itself: the tool uses the
   nearest `people.yaml` above the batch folder, so it belongs in the library folder (next
   to `Raw/`). `--people <file>` overrides (never put a path in the repo). If there is none,
@@ -37,11 +52,12 @@ Nothing private lives in this repo. Take locations from the user or the environm
 ## Steps
 
 0. **Batch note** (optional, ask first).
-   Ask the user, in one message, for any of: the batch id (default: next number), the
-   rough era, place, event, the origin in free text (a box number if they have one),
-   whether the whole batch is black and white (`default_tone: bw`, otherwise
-   `color`), whether fronts carry printed date imprints (`read-imprints: auto`,
-   default off), and where the transcription guide is. Every item can be skipped. **Folder access**: a session can only write in the folders
+   Take the batch note from what the owner already said. Ask, in one short message, only
+   for what is still missing among: the rough era, place, event, the origin in free text
+   (a box number if they have one), whether the whole batch is black and white
+   (`default_tone: bw`, otherwise `color`) and whether fronts carry printed date imprints
+   (`read-imprints: auto`, default off). Every item can be skipped, and "colour, about
+   1967" is enough. **Folder access**: a session can only write in the folders
    it was given. Before scanning, ask the user to run `/add-dir <batch folder>`, or the
    first upload or write fails after all the work is done. Write the answers at the top of
    `batch.yaml` in the batch folder (format below). Never ask for family names here.
