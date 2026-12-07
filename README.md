@@ -36,8 +36,8 @@ Status: early. Seven commands work, the others are planned. See `PROJECT.md`.
   interactive review page `review/page.html`, which the `photopipe-batch` skill publishes
   as an artifact. It also measures each print (`size_cm`, in cm, from the scan resolution
   in the JPEG header, so it is only as good as the scanner's crop), adds it to `batch.yaml`
-  when it is missing, and the page shows it. With the private people list (`--people FILE`
-  or `PHOTOPIPE_PEOPLE`, see `docs/people.md`) it also passes each print's `people` and the
+  when it is missing, and the page shows it. With the private people list (the
+  `people.yaml` above the batch folder, or `--people FILE`, see `docs/people.md`) it also passes each print's `people` and the
   list to the page, and flags an implausible age in `needs_check` (`--lang es` for Spanish).
 - `photopipe.py apply-review <folder> --edits FILE` applies the owner's edits from that
   page to `batch.yaml`. It checks everything first, changes nothing if one edit is

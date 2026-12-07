@@ -5,8 +5,11 @@ private and lives outside this repo, next to the transcription guide (for exampl
 `<private-root>/people.yaml`). Nothing from it goes into this repo, a commit, an issue
 or a PR. Every name below is made up.
 
-Where it lives is configuration: `--people FILE` on `cards` and `apply-review`, or the
-`PHOTOPIPE_PEOPLE` environment variable. `cards` sends the review page each person's id,
+There is nothing to configure. The tool looks for `people.yaml` in the batch folder and
+then in each folder above it (`Raw/b001`, `Raw`, the library folder), and uses the first
+one it finds, so keep it in the library folder the owner picked at the start. `--people
+FILE` overrides that, and `people match|add|alias` take `--batch FOLDER` to start the
+search from a batch. `cards` and `apply-review` print which list they used. `cards` sends the review page each person's id,
 name and aliases (no birth year, no note), so the owner can pick people there; the names
 are in the review page's private data like the text of the backs.
 
