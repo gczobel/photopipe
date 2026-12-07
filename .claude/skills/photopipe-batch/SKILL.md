@@ -1,6 +1,6 @@
 ---
 name: photopipe-batch
-description: Run one batch of old prints through photopipe: batch note, scan, pair, classify, then read the backs into batch.yaml with proposed dates, events and tone. Use when the user wants to scan or process a batch (or box) of prints, digitise prints, or read the writing on the backs. Stops for the steps only a human can do.
+description: Run one batch of old prints through photopipe: batch note, scan, pair, classify, then read the backs into batch.yaml with proposed dates, events and tone. Use when the user wants to scan or process a batch (or box) of prints, digitise prints, or read the writing on the backs; also for "nuevo lote", "lote nuevo" or "escanear un lote". Not for editing one photo or for questions about the tool itself. Stops for the steps only a human can do.
 ---
 
 # Run one batch through photopipe
@@ -32,10 +32,10 @@ Nothing private lives in this repo. Locations come from the folders above or the
 
 - **Batch folder**: where the scans go. Scan settings are in `build_scan_command` in
   `photopipe.py`.
-- **Scanner**: `PHOTOPIPE_SCANNER` or `--device`. `scanimage -L` lists devices. Never
-  guess one: the wrong backend (`airscan`) scans but has no `--duplex`. If the variable
-  is not set, look for the user's own note on the scanner (the device name is in it), or
-  ask them to set the variable in their environment.
+- **Scanner**: `--device`, or `PHOTOPIPE_SCANNER` if the owner has set it. Otherwise run
+  `scanimage -L` and ignore the `airscan` backend (it scans but has no `--duplex`). If one
+  device is left, name it and ask the owner to confirm before scanning. Never pick one
+  silently.
 - **Transcription guide** (optional): a private file with names, places and spelling
   conventions. Read it before step 4, so names on
   the backs can be resolved. Never copy any of its
