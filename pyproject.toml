@@ -12,7 +12,7 @@ dependencies = [
 
 [dependency-groups]
 test = ["pytest", "pytest-cov", "pytest-timeout"]
-lint = ["ruff ~= 0.17.6"]
+lint = ["ruff~=0.17.7"]
 dev = [{ include-group = "test" }, { include-group = "lint" }]
 
 [tool.uv]
