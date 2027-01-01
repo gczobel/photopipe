@@ -21,6 +21,8 @@
             new person, or record another spelling of a listed one. Keeps comments and a .bak.
   rotate    Guess how far each front must turn to stand upright and record it as
             `rotation` in batch.yaml, marked as a guess. Dry run unless --apply.
+  archive   Write the finished photo of one print: upright JPEG with its facts inside,
+            in <to>/<year>/<event>/. Dry run unless --apply. Needs exiftool.
   color-trial  Three color variants of one print in a single image, from a recipe
             (parameters in JSON). --around makes the next round around a pick.
   color-apply  Apply a chosen recipe to fronts: corrected copies in working/color/ and
@@ -1125,6 +1127,51 @@ def cmd_rotate(args):
     return 0
 
 
+# ---------------------------------------------------------------- archive
+
+def cmd_archive(args):
+    # `python -I` leaves this folder out of the import path.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import archive
+
+    folder, root = Path(args.folder), Path(args.to).expanduser()
+    _, data, path = load_batch(folder)
+    entry = next((e for e in (data or {}).get("prints") or [] if e["id"] == args.photo), None)
+    fronts = [p for p in folder.glob(f"{args.photo}_front.*")
+              if p.suffix.lower() in (".jpg", ".jpeg", ".png")]
+    if entry is None or len(fronts) != 1:
+        print(f"{args.photo}: needs an entry in {path} and exactly one front scan")
+        return 1
+    names, people_file = {}, people_path(args)
+    if people_file:
+        _, people, problems = load_people(people_file)
+        if problems:
+            print("\n".join(problems))
+            return 1
+        names = {p["id"]: p["name"] for p in people["people"]}
+    with Image.open(fronts[0]) as im:
+        size = im.size if entry_rotation(entry) in (0, 180) else im.size[::-1]
+    where, tags, problems = archive.plan(entry, data, names, size)
+    target = root / where / f"{print_card_id(data, entry)}.jpg"
+    problems += [f"already archived in another folder: {p}"
+                 for p in root.rglob(target.name) if p != target]
+    if problems:
+        print("\n".join(f"{args.photo}: {p}" for p in problems))
+        return 1
+    print(f"{fronts[0]} -> {target}\n{json.dumps(tags, ensure_ascii=False, indent=2)}")
+    for doubt in entry.get("needs_check") or []:
+        print(f"needs check: {doubt}")
+    if not args.apply:
+        print("\nDry run: nothing written. Add --apply to write it.")
+        return 0
+    if not shutil.which("exiftool"):
+        print("exiftool is not installed")
+        return 1
+    archive.write_finished(fronts[0], entry["rotation"], tags, target)
+    print(f"\nArchived {target}")
+    return 0
+
+
 # ---------------------------------------------------------------- scan
 
 def build_scan_command(device, folder, start=1):
@@ -1536,6 +1583,13 @@ def main(argv=None):
                     help="replace earlier guesses (a value the owner set is always kept)")
     ro.add_argument("--apply", action="store_true")
     ro.set_defaults(fn=cmd_rotate)
+    av = sub.add_parser("archive")
+    av.add_argument("folder")
+    av.add_argument("--photo", required=True, help="print id, for example 0009")
+    av.add_argument("--to", required=True, help="archive folder")
+    av.add_argument("--people", help=PEOPLE_HELP)
+    av.add_argument("--apply", action="store_true")
+    av.set_defaults(fn=cmd_archive)
     sc = sub.add_parser("scan")
     sc.add_argument("folder", help="new batch folder, e.g. Raw/b001")
     sc.add_argument("--device", help="scanimage device name")
