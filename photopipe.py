@@ -23,6 +23,8 @@
             `rotation` in batch.yaml, marked as a guess. Dry run unless --apply.
   archive   Write the finished photo of one print: upright JPEG with its facts inside,
             in <to>/<year>/<event>/. Dry run unless --apply. Needs exiftool.
+  immich    Put finished photos in their Immich albums and name their marked faces.
+            Dry run unless --apply. Server: --url or PHOTOPIPE_IMMICH_URL.
   color-trial  Three color variants of one print in a single image, from a recipe
             (parameters in JSON). --around makes the next round around a pick.
   color-apply  Apply a chosen recipe to fronts: corrected copies in working/color/ and
@@ -1172,6 +1174,39 @@ def cmd_archive(args):
     return 0
 
 
+IMMICH_KEY_FILE = Path("~/.config/photopipe/immich-key")
+
+
+def cmd_immich(args):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import immich
+
+    root = Path(args.archive).expanduser()
+    key_file = Path(args.key_file).expanduser()
+    photos = sorted(root.rglob(args.photo + ".jpg" if args.photo else "*.jpg"))
+    if not args.url or not key_file.is_file() or not photos:
+        print("Needs --url (or PHOTOPIPE_IMMICH_URL), the API key in "
+              f"{key_file}, and at least one finished photo in {root}")
+        return 1
+    call, failed = immich.connect(args.url, key_file.read_text().strip()), 0
+    try:
+        people = immich.all_people(call)
+        for photo in photos:
+            relative = photo.relative_to(root)
+            origin, regions = immich.read_facts(photo)
+            lines, ok = immich.sync_photo(
+                call, f"{args.mount.rstrip('/')}/{relative.as_posix()}",
+                immich.album_names(relative, origin), regions, people, args.apply)
+            failed += not ok
+            print("\n  ".join([str(relative), *lines]))
+    except (RuntimeError, OSError) as err:
+        print(f"Immich: {err}")
+        return 1
+    if not args.apply:
+        print("\nDry run: nothing changed in Immich. Add --apply to do it.")
+    return 1 if failed else 0
+
+
 # ---------------------------------------------------------------- scan
 
 def build_scan_command(device, folder, start=1):
@@ -1590,6 +1625,14 @@ def main(argv=None):
     av.add_argument("--people", help=PEOPLE_HELP)
     av.add_argument("--apply", action="store_true")
     av.set_defaults(fn=cmd_archive)
+    im = sub.add_parser("immich")
+    im.add_argument("archive", help="archive folder, as seen from this computer")
+    im.add_argument("--photo", help="one finished photo, for example b014-0007 (default: all)")
+    im.add_argument("--mount", required=True, help="the archive folder as Immich sees it")
+    im.add_argument("--url", default=os.environ.get("PHOTOPIPE_IMMICH_URL"))
+    im.add_argument("--key-file", default=str(IMMICH_KEY_FILE))
+    im.add_argument("--apply", action="store_true")
+    im.set_defaults(fn=cmd_immich)
     sc = sub.add_parser("scan")
     sc.add_argument("folder", help="new batch folder, e.g. Raw/b001")
     sc.add_argument("--device", help="scanimage device name")
