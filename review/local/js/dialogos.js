@@ -3,6 +3,7 @@
 
 /* ---- ventana flotante ---- */
 let popup = null;
+let closedPopup = null;   /* el último clic que cerró una ventana por caer afuera */
 function closePopup() {
   if (!popup) return;
   const { el, returnTo, returnKey, observer } = popup;
@@ -44,6 +45,7 @@ addEventListener('pointerdown', e => {
   if (!popup || popup.el.contains(e.target)) return;
   /* un clic en el mismo botón la cierra, no la vuelve a abrir */
   if (popup.anchor.contains(e.target)) popup.anchor.addEventListener('click', stop => stop.stopImmediatePropagation(), { capture: true, once: true });
+  closedPopup = e;
   closePopup();
 }, true);
 
