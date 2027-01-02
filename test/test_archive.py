@@ -1,5 +1,6 @@
 """archive: one print to a finished photo, through the real command line with -I."""
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -211,4 +212,49 @@ def test_keep_back_without_a_back_scan(tmp_path):
     folder, out = batch_of(tmp_path, {"id": "0001", "keep_back": True}), tmp_path / "archive"
     (folder / "0001_back.jpg").unlink()
     assert "needs exactly one back scan" in run(folder, out, "--apply", code=1)
+    assert not out.exists()
+
+
+def test_originals(tmp_path):
+    folder = batch_of(tmp_path, {"id": "0001"}, {"id": "0002"})
+    os.utime(folder / "0001_front.jpg", ns=(10**17, 10**17))
+    out, nas = tmp_path / "archive", tmp_path / "nas"
+    source = snapshot(folder)
+    taken = nas / "b001" / "0002_back.jpg"
+    taken.parent.mkdir(parents=True)
+    taken.write_bytes(b"something else")
+    (nas / "b001" / "batch.yaml").write_text("old")
+
+    said = run(folder, out, "--originals", str(nas), code=1)
+    assert "0002: problem: a different file is already in the originals" in said
+    assert len(snapshot(nas)) == 2  # dry run
+
+    run(folder, out, "--originals", str(nas), "--apply", code=1)
+    copied = snapshot(nas)
+    assert taken.read_bytes() == b"something else"
+    assert sorted(p.name for p in out.rglob("*.jpg")) == ["b001-0001.jpg"]
+    assert not (nas / "b001" / "0002_front.jpg").exists()  # blocked as a whole
+    for name in ("0001_front.jpg", "0001_back.jpg"):  # same bytes, same times
+        assert copied[f"b001/{name}"] == source[name]
+    assert copied["b001/batch.yaml"][0] == source["batch.yaml"][0]
+    assert (nas / "b001" / "people.yaml").read_text() == PEOPLE
+    old = list((nas / "b001").glob("batch.yaml.*.bak"))
+    assert [p.read_text() for p in old] == ["old"]
+    assert snapshot(folder) == source
+
+    taken.unlink()
+    run(folder, out, "--originals", str(nas), "--apply")
+    copied, done = snapshot(nas), snapshot(out)
+    run(folder, out, "--originals", str(nas), "--apply")
+    assert (snapshot(nas), snapshot(out), snapshot(folder)) == (copied, done, source)
+
+
+@pytest.mark.parametrize("where", ["originals-in-source", "originals-in-archive", "to-in-source"])
+def test_refuses_to_write_into_the_wrong_folder(tmp_path, where):
+    folder, out = batch_of(tmp_path, {"id": "0001"}), tmp_path / "archive"
+    before = snapshot(folder)
+    to = folder / "out" if where == "to-in-source" else out
+    nas = {"originals-in-source": folder, "originals-in-archive": out / "orig"}.get(where)
+    run(folder, to, "--apply", *(["--originals", str(nas)] if nas else []), code=1)
+    assert snapshot(folder) == before
     assert not out.exists()

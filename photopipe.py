@@ -50,7 +50,7 @@ import shutil
 import subprocess
 import sys
 import unicodedata
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import numpy as np
@@ -1173,9 +1173,15 @@ def archive_print(archive, job, entry, photo):
     for *_, target in outputs:
         problems += [f"already archived in another folder: {p}"
                      for p in root.rglob(target.name) if p != target]
+    originals = [(scan, job["originals"] / scan.name) for scan in [*fronts, *backs]
+                 ] if job["originals"] else []
+    problems += [f"a different file is already in the originals: {copy}"
+                 for scan, copy in originals if archive.copy_conflicts(scan, copy)]
     if problems:
         raise ValueError(*problems)
     if job["apply"]:
+        for scan, copy in originals:
+            archive.copy_verified(scan, copy)
         for scan, degrees, facts, target in outputs:
             archive.write_finished(scan, degrees, facts, target)
     return outputs, notes
@@ -1192,6 +1198,19 @@ def cmd_archive(args):
     if not entries:
         print(f"No prints in {path}.")
         return 1
+    originals = None
+    if args.originals:
+        batch_id = str(data.get("batch") or folder.resolve().name)
+        if batch_id in (".", "..") or "/" in batch_id:
+            print(f"batch id {batch_id!r} cannot name a folder")
+            return 1
+        originals = Path(args.originals).expanduser() / batch_id
+    # Nothing may be written into the scans, and originals are not archive photos.
+    if root.resolve().is_relative_to(folder.resolve()) or (originals and any(
+            originals.resolve().is_relative_to(p.resolve()) for p in (folder, root))):
+        print("--to and --originals must be outside the batch folder, "
+              "and --originals outside --to")
+        return 1
     names, relations, people_file = {}, {}, people_path(args)
     if people_file:
         _, people, problems = load_people(people_file)
@@ -1203,7 +1222,7 @@ def cmd_archive(args):
     if args.apply and not shutil.which("exiftool"):
         print("exiftool is not installed")
         return 1
-    job = {"folder": folder, "root": root, "batch": data,
+    job = {"folder": folder, "root": root, "originals": originals, "batch": data,
            "names": names, "relations": relations, "apply": args.apply}
 
     by_id = {}
@@ -1245,9 +1264,19 @@ def cmd_archive(args):
     print(f"{done} photos and {backs} backs {'archived' if args.apply else 'ready'}, "
           f"{len(skipped)} skipped, {len(failed)} with problems"
           + (f" ({', '.join(failed)})" if failed else ""))
+
+    data_ok = True
+    if originals and args.apply:
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        for source in filter(None, [path, people_file]):
+            try:
+                archive.copy_verified(source, originals / source.name, keep_old=stamp)
+            except OSError as err:
+                print(f"{source.name}: problem: {err}")
+                data_ok = False
     if not args.apply:
         print("\nDry run: nothing written. Add --apply to write it.")
-    return 1 if failed else 0
+    return 0 if data_ok and not failed else 1
 
 
 def cmd_review_local(args):
@@ -1725,6 +1754,8 @@ def main(argv=None):
     av.add_argument("--photo", action="append",
                     help="print id, for example 0009; repeatable (default: every print)")
     av.add_argument("--to", required=True, help="archive folder")
+    av.add_argument("--originals",
+                    help="also copy the scans untouched into <folder>/<batch id>/")
     av.add_argument("--people", help=PEOPLE_HELP)
     av.add_argument("--apply", action="store_true")
     av.set_defaults(fn=cmd_archive)

@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 from datetime import date as Date
@@ -194,3 +195,35 @@ def write_finished(source, degrees, tags, target):
 def sha256(path):
     with open(path, "rb") as fh:
         return hashlib.file_digest(fh, "sha256").hexdigest()
+
+
+def copy_conflicts(source, target):
+    """True when `target` exists with other bytes than `source`."""
+    return os.path.lexists(target) and not (target.is_file() and sha256(target) == sha256(source))
+
+
+def copy_verified(source, target, keep_old=""):
+    """Copy byte for byte, with the file times. An identical target is left alone.
+
+    A different target is never overwritten: it raises, or with `keep_old` (a timestamp)
+    it is first renamed to `<name>.<keep_old>.bak`.
+    """
+    differs = copy_conflicts(source, target)
+    if not differs and target.exists():
+        return
+    if differs and not keep_old:
+        raise FileExistsError(f"{target} exists with different contents")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".photopipe-") as tmp:
+        copy = Path(tmp) / target.name
+        shutil.copyfile(source, copy)
+        times = os.stat(source)
+        os.utime(copy, ns=(times.st_atime_ns, times.st_mtime_ns))
+        if sha256(copy) != sha256(source):
+            raise OSError(f"{target}: the copy does not match the original")
+        if differs:
+            backup, n = target.with_name(f"{target.name}.{keep_old}.bak"), 1
+            while os.path.lexists(backup):
+                backup, n = target.with_name(f"{target.name}.{keep_old}-{n}.bak"), n + 1
+            os.replace(target, backup)
+        os.replace(copy, target)
