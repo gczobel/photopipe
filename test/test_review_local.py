@@ -125,6 +125,62 @@ def test_one_backup_per_session(folder, session):
     assert [p.read_text() for p in backups(folder)] == [BATCH]
 
 
+def test_coordinates_round_trip_and_clearing(folder, session):
+    obelisk = [-34.6037389, -58.3815704]
+    save(session, point=obelisk)
+    assert entry(folder)["coordinates"] == [-34.603739, -58.38157]
+    assert "  coordinates: [-34.603739, -58.38157]\n" in (folder / "batch.yaml").read_text()
+    assert session.page()["prints"][0]["point"] == [-34.603739, -58.38157]
+    save(session, point=[48.85837, 2.294481])
+    assert entry(folder)["coordinates"] == [48.85837, 2.294481]
+    save(session, point=None)
+    assert (folder / "batch.yaml").read_text() == BATCH
+
+
+@pytest.mark.parametrize("written", [
+    "  coordinates: [48.85837, 2.294481]\n",
+    "  coordinates:\n  - 48.85837\n  - 2.294481\n",
+])
+def test_hand_written_coordinates(folder, written):
+    text = BATCH.replace("  - another doubt\n", "  - another doubt\n" + written)
+    (folder / "batch.yaml").write_text(text)
+    session = review_local.Session(folder, None, photopipe)
+    assert session.page()["prints"][0]["point"] == [48.85837, 2.294481]
+    save(session, point=[-34.603739, -58.38157])
+    assert entry(folder)["coordinates"] == [-34.603739, -58.38157]
+    assert "# about the second print" in (folder / "batch.yaml").read_text()
+    save(session, point=None)
+    assert "coordinates" not in entry(folder)
+    assert "# about the second print" in (folder / "batch.yaml").read_text()
+    assert entry(folder)["needs_check"] == ["unclear word", "another doubt"]
+
+
+@pytest.mark.parametrize("written", ["somewhere", "[200, 0]", "[1.5]", "[.nan, 0]", "[true, 1]"])
+def test_malformed_coordinates_are_kept(folder, written):
+    text = BATCH.replace("  tone: bw", f"  coordinates: {written}\n  tone: bw")
+    (folder / "batch.yaml").write_text(text)
+    session = review_local.Session(folder, None, photopipe)
+    shown = session.page()["prints"][0]
+    assert (shown["point"], shown["pointBad"]) == (None, True)
+    save(session, point=None, note="x")  # not a change of the point
+    assert f"coordinates: {written}" in (folder / "batch.yaml").read_text()
+    save(session, note="")
+    save(session, point=[1, 2])
+    assert entry(folder)["coordinates"] == [1.0, 2.0]
+    save(session, point=None)  # undo: what was written comes back
+    assert (folder / "batch.yaml").read_text() == text
+
+
+@pytest.mark.parametrize("point", [
+    [91, 0], [0, 181], [float("nan"), 0], [float("inf"), 0], [10**400, 0], [1], [1, 2, 3],
+    ["1", "2"], [True, 1], "1,2", [], {},
+])
+def test_bad_coordinates_write_nothing(folder, session, point):
+    with pytest.raises(review_local.Rejected):
+        save(session, point=point)
+    assert (folder / "batch.yaml").read_text() == BATCH
+
+
 @pytest.mark.parametrize("fields", [
     {"rot": 45}, {"rot": True}, {"reviewed": "yes"}, {"place": 3}, {"people": ["nobody"]},
     {"date": {"q": "exacta", "y": "1950", "m": "2", "d": "30", "dec": False}},

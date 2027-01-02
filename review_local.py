@@ -79,6 +79,19 @@ def write_atomic(yaml, data, path):
 
 # ---------------------------------------------------------------- batch.yaml <-> page
 
+def point_of(value):
+    """[latitude, longitude] rounded to 6 decimals, or None if this is not a point."""
+    if not isinstance(value, list) or len(value) != 2 or any(isinstance(v, bool) for v in value):
+        return None
+    try:
+        lat, lon = (float(v) for v in value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):  # also false for nan
+        return None
+    return [round(lat, 6), round(lon, 6)]
+
+
 def date_view(entry):
     text = str(entry.get("date") or "").strip()
     approx = str(entry.get("date_bound") or "") == "circa"
@@ -158,6 +171,10 @@ def print_view(entry, batch, tool):
     return {
         "date": date_view(entry),
         "place": str(entry.get("place") or ""),
+        "point": point_of(entry.get("coordinates")),
+        # written by hand and not readable as a point: kept in the file, the page is told
+        "pointBad": bool(entry.get("coordinates"))
+        and point_of(entry.get("coordinates")) is None,
         "event": str(entry.get("event") or ""),
         "people": [str(p) for p in entry.get("people") or []],
         "text": str(entry.get("back_text") or "").rstrip("\n"),
@@ -184,6 +201,12 @@ def check_value(key, value, view, known):
         need(isinstance(value, bool), f"{key}: must be true or false")
     elif key in ("rot", "brot"):
         need(type(value) is int and value in ROTATIONS, f"{key}: must be 0, 90, 180 or 270")
+    elif key == "point":
+        if value is None:
+            return None
+        need(isinstance(value, list) and all(type(v) in (int, float) for v in value)
+             and point_of(value) is not None, "point: must be [latitude, longitude]")
+        return point_of(value)
     elif key == "people":
         need(isinstance(value, list) and all(isinstance(p, str) and p in known for p in value)
              and len(set(value)) == len(value), "people: unknown or repeated person")
@@ -250,8 +273,39 @@ def put_list(entry, key, items, tool, added):
         entry.ca.items[key] = [None, None, tail[0], None]
 
 
-def apply_field(entry, key, value, tool, added):
-    if key == "date":
+def drop_key(entry, key):
+    """Delete a key and keep the comment or blank line that followed it."""
+    keys, value = list(entry), entry[key]
+    tail = entry.ca.items.pop(key, [None] * 3)[2]
+    if isinstance(value, CommentedSeq) and value.ca.items.get(len(value) - 1):
+        tail = value.ca.items[len(value) - 1][0]
+    del entry[key]
+    if tail and (i := keys.index(key)):
+        entry.ca.items.setdefault(keys[i - 1], [None] * 4)[2] = tail
+
+
+def put_point(entry, point, tool, unread):
+    """Set or clear `coordinates`. `unread` keeps a malformed value so that undo restores it."""
+    old = entry.get("coordinates")
+    if point is None:
+        if id(entry) in unread:
+            entry["coordinates"] = unread.pop(id(entry))
+        elif "coordinates" in entry:
+            drop_key(entry, "coordinates")
+    elif point_of(old):
+        old[0], old[1] = point  # item by item: the style and the comments stay
+    elif "coordinates" in entry:
+        if old:
+            unread[id(entry)] = old
+        entry["coordinates"] = tool.flow_list(point)
+    else:
+        entry.insert(max(1, len(entry) - 1), "coordinates", tool.flow_list(point))
+
+
+def apply_field(entry, key, value, tool, added, unread):
+    if key == "point":
+        put_point(entry, value, tool, unread)
+    elif key == "date":
         text, precision = date_text(value)
         put(entry, "date", DoubleQuotedScalarString(text), added)
         if precision or "date_precision" in entry:
@@ -302,6 +356,7 @@ class Session:
         self.lock = threading.Lock()
         self.yaml = round_trip()  # one object: put() tells new keys apart by entry identity
         self.added = set()
+        self.unread = {}  # id(entry) -> malformed coordinates replaced in this run
         self.data = self.version = None
         self.backup = None
         self.cache = Path(tempfile.mkdtemp(prefix="photopipe-review-"))
@@ -327,7 +382,7 @@ class Session:
             if not isinstance(data, dict) or not isinstance(data.get("prints"), list):
                 raise Rejected(f"{self.path} has no list of prints")
             self.data, self.version = data, digest(raw)
-            self.added = set()
+            self.added, self.unread = set(), {}
         return self.version, self.data
 
     def people(self):
@@ -422,7 +477,7 @@ class Session:
                 return current
             try:
                 for key, value in changed.items():
-                    apply_field(entry, key, value, self.tool, self.added)
+                    apply_field(entry, key, value, self.tool, self.added, self.unread)
                 self._back_up()
                 write_atomic(self.yaml, data, self.path)
             except BaseException:
