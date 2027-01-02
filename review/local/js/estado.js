@@ -2,7 +2,7 @@
 /* Qué se ve, qué se cambió, deshacer y guardar. Todo cambio en una foto pasa por change(). */
 
 const STORE_KEY = 'revisar-fotos-local:' + LOTE.batch;   /* solo cómo se ve; los datos van a batch.yaml */
-const EDITABLE = ['date', 'dateProposed', 'place', 'event', 'eventProposed', 'people', 'text', 'note', 'origin',
+const EDITABLE = ['date', 'dateProposed', 'place', 'point', 'pointBad', 'event', 'eventProposed', 'people', 'text', 'note', 'origin',
   'album', 'rot', 'brot', 'keepBack', 'faces', 'doubts', 'reviewed'];
 
 const DEFAULT_PANE = 0.46;
@@ -41,11 +41,22 @@ function load() {
 const undoStack = [], redoStack = [];
 const snapshot = photos => photos.map(p => [p.id, freeze(p)]);
 
+/* El punto es del lugar: si cambia el texto, la foto toma el de otra con ese lugar, o se queda sin
+   ninguno. Las coordenadas escritas a mano que no se entienden no se tocan. */
+function followPlace(moved) {
+  for (const p of moved) {
+    if (p.pointBad) continue;
+    const donor = p.place && PHOTOS.find(q => !moved.includes(q) && q.place === p.place && q.point);
+    p.point = donor ? [...donor.point] : null;
+  }
+}
+
 /* fn cambia una foto; whole, si está, cambia todo de una vez. quiet: sin aviso. */
 function change(photos, fn, message, whole, { quiet = false } = {}) {
   const next = photos.length === 1 ? step(1) : null;
-  const before = snapshot(photos);
+  const before = snapshot(photos), places = photos.map(p => p.place);
   if (whole) whole(); else photos.forEach(fn);
+  followPlace(photos.filter((p, i) => p.place !== places[i]));
   const after = snapshot(photos);
   if (JSON.stringify(before) === JSON.stringify(after)) return render();
   /* si la foto cambió de lugar en la grilla, Enter sigue desde donde estaba */

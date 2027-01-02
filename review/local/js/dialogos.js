@@ -9,6 +9,7 @@ function closePopup() {
   const { el, returnTo, returnKey, observer } = popup;
   popup = null;
   observer.disconnect();
+  el.onClose?.();
   el.remove();
   const target = returnTo && returnTo.isConnected ? returnTo : returnKey && $(`[data-k="${returnKey}"]`);
   if (target) target.focus({ preventScroll: true });

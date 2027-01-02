@@ -5,6 +5,7 @@ Scans are only read. The page speaks its own field names and units; the conversi
 to batch.yaml happens here.
 """
 import hashlib
+import http.client
 import json
 import math
 import os
@@ -14,11 +15,14 @@ import shutil
 import stat
 import tempfile
 import threading
+import time
 import webbrowser
 from datetime import date as Date
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 
 from PIL import Image
 from ruamel.yaml import YAML
@@ -31,6 +35,11 @@ SIZES = {"f": ("front", 1400), "b": ("back", 1400), "c": ("back", 1400), "t": ("
 MAX_BODY = 1_000_000
 MAX_TEXT = 10_000
 ROTATIONS = (0, 90, 180, 270)
+# https://operations.osmfoundation.org/policies/nominatim/: at most one request per
+# second, a User-Agent of our own, cached results, no search while typing
+NOMINATIM = "https://nominatim.openstreetmap.org/search"
+AGENT = "local-photo-review/1.0"
+TILE_HOST = "https://tile.openstreetmap.org"  # the page asks for tiles, not this server
 TEXT_KEYS = {"place": "place", "event": "event", "note": "note", "origin": "origin",
              "text": "back_text"}
 FLAG_KEYS = {"reviewed": "reviewed", "keepBack": "keep_back", "album": "archive_only"}
@@ -42,6 +51,10 @@ class Rejected(Exception):
 
 class Conflict(Exception):
     """The file on disk is not the one the page loaded: nothing was written."""
+
+
+class Unreachable(Exception):
+    """The place search did not answer."""
 
 
 def need(condition, message):
@@ -78,6 +91,19 @@ def write_atomic(yaml, data, path):
 
 
 # ---------------------------------------------------------------- batch.yaml <-> page
+
+def point_of(value):
+    """[latitude, longitude] rounded to 6 decimals, or None if this is not a point."""
+    if not isinstance(value, list) or len(value) != 2 or any(isinstance(v, bool) for v in value):
+        return None
+    try:
+        lat, lon = (float(v) for v in value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):  # also false for nan
+        return None
+    return [round(lat, 6), round(lon, 6)]
+
 
 def date_view(entry):
     text = str(entry.get("date") or "").strip()
@@ -158,6 +184,10 @@ def print_view(entry, batch, tool):
     return {
         "date": date_view(entry),
         "place": str(entry.get("place") or ""),
+        "point": point_of(entry.get("coordinates")),
+        # written by hand and not readable as a point: kept in the file, the page is told
+        "pointBad": bool(entry.get("coordinates"))
+        and point_of(entry.get("coordinates")) is None,
         "event": str(entry.get("event") or ""),
         "people": [str(p) for p in entry.get("people") or []],
         "text": str(entry.get("back_text") or "").rstrip("\n"),
@@ -184,6 +214,12 @@ def check_value(key, value, view, known):
         need(isinstance(value, bool), f"{key}: must be true or false")
     elif key in ("rot", "brot"):
         need(type(value) is int and value in ROTATIONS, f"{key}: must be 0, 90, 180 or 270")
+    elif key == "point":
+        if value is None:
+            return None
+        need(isinstance(value, list) and all(type(v) in (int, float) for v in value)
+             and point_of(value) is not None, "point: must be [latitude, longitude]")
+        return point_of(value)
     elif key == "people":
         need(isinstance(value, list) and all(isinstance(p, str) and p in known for p in value)
              and len(set(value)) == len(value), "people: unknown or repeated person")
@@ -250,8 +286,39 @@ def put_list(entry, key, items, tool, added):
         entry.ca.items[key] = [None, None, tail[0], None]
 
 
-def apply_field(entry, key, value, tool, added):
-    if key == "date":
+def drop_key(entry, key):
+    """Delete a key and keep the comment or blank line that followed it."""
+    keys, value = list(entry), entry[key]
+    tail = entry.ca.items.pop(key, [None] * 3)[2]
+    if isinstance(value, CommentedSeq) and value.ca.items.get(len(value) - 1):
+        tail = value.ca.items[len(value) - 1][0]
+    del entry[key]
+    if tail and (i := keys.index(key)):
+        entry.ca.items.setdefault(keys[i - 1], [None] * 4)[2] = tail
+
+
+def put_point(entry, point, tool, unread):
+    """Set or clear `coordinates`. `unread` keeps a malformed value so that undo restores it."""
+    old = entry.get("coordinates")
+    if point is None:
+        if id(entry) in unread:
+            entry["coordinates"] = unread.pop(id(entry))
+        elif "coordinates" in entry:
+            drop_key(entry, "coordinates")
+    elif point_of(old):
+        old[0], old[1] = point  # item by item: the style and the comments stay
+    elif "coordinates" in entry:
+        if old:
+            unread[id(entry)] = old
+        entry["coordinates"] = tool.flow_list(point)
+    else:
+        entry.insert(max(1, len(entry) - 1), "coordinates", tool.flow_list(point))
+
+
+def apply_field(entry, key, value, tool, added, unread):
+    if key == "point":
+        put_point(entry, value, tool, unread)
+    elif key == "date":
         text, precision = date_text(value)
         put(entry, "date", DoubleQuotedScalarString(text), added)
         if precision or "date_precision" in entry:
@@ -291,6 +358,58 @@ def apply_field(entry, key, value, tool, added):
                 put_list(entry, name, now, tool, added)
 
 
+# ---------------------------------------------------------------- place search
+
+def found_view(item):
+    """One Nominatim result, or None. Its text is untrusted: the page shows it as text."""
+    try:
+        name, point = str(item["display_name"])[:300], point_of([item["lat"], item["lon"]])
+    except (TypeError, KeyError):
+        return None
+    if point is None:
+        return None
+    box = item.get("boundingbox")  # south, north, west, east
+    if isinstance(box, list) and len(box) == 4:
+        corners = [point_of([box[0], box[2]]), point_of([box[1], box[3]])]
+        box = corners if all(corners) else None
+    else:
+        box = None
+    return {"name": name, "point": point, "box": box}
+
+
+class PlaceSearch:
+    """Sends the words of one query to OpenStreetMap, and nothing else."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.cache = {}
+        self.last = -math.inf
+
+    def __call__(self, query):
+        need(isinstance(query, str) and 0 < len(query.strip()) <= 200, "search: no words")
+        query = query.strip()
+        with self.lock:
+            if query in self.cache:
+                return self.cache[query]
+            time.sleep(max(0.0, self.last + 1 - time.monotonic()))
+            url = f"{NOMINATIM}?{urlencode({'q': query, 'format': 'jsonv2', 'limit': 5})}"
+            request = Request(url, headers={"User-Agent": AGENT})  # noqa: S310 - fixed https
+            try:
+                with urlopen(request, timeout=10) as answer:  # noqa: S310
+                    items = json.loads(answer.read(MAX_BODY))
+                if not isinstance(items, list):
+                    raise ValueError("not a list of places")
+            except (OSError, ValueError, http.client.HTTPException) as err:
+                raise Unreachable(str(err)) from err
+            finally:
+                self.last = time.monotonic()
+            found = [view for item in items[:5] if (view := found_view(item))]
+            if len(self.cache) >= 100:
+                del self.cache[next(iter(self.cache))]
+            self.cache[query] = found
+            return found
+
+
 # ---------------------------------------------------------------- one run
 
 class Session:
@@ -300,8 +419,10 @@ class Session:
         self.people_file = Path(people_file) if people_file else None
         self.tool = tool
         self.lock = threading.Lock()
+        self.search = PlaceSearch()
         self.yaml = round_trip()  # one object: put() tells new keys apart by entry identity
         self.added = set()
+        self.unread = {}  # id(entry) -> malformed coordinates replaced in this run
         self.data = self.version = None
         self.backup = None
         self.cache = Path(tempfile.mkdtemp(prefix="photopipe-review-"))
@@ -327,7 +448,7 @@ class Session:
             if not isinstance(data, dict) or not isinstance(data.get("prints"), list):
                 raise Rejected(f"{self.path} has no list of prints")
             self.data, self.version = data, digest(raw)
-            self.added = set()
+            self.added, self.unread = set(), {}
         return self.version, self.data
 
     def people(self):
@@ -422,7 +543,7 @@ class Session:
                 return current
             try:
                 for key, value in changed.items():
-                    apply_field(entry, key, value, self.tool, self.added)
+                    apply_field(entry, key, value, self.tool, self.added, self.unread)
                 self._back_up()
                 write_atomic(self.yaml, data, self.path)
             except BaseException:
@@ -480,10 +601,12 @@ def make_server(session, port=0):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            # nothing from the internet, and no other page may frame this one
+            # from the internet only the map tiles, and no other page may frame this one
             self.send_header("Content-Security-Policy",
                              "default-src 'self'; style-src 'self' 'unsafe-inline'; "
-                             "img-src 'self' data:; frame-ancestors 'none'")
+                             f"img-src 'self' data: {TILE_HOST}; frame-ancestors 'none'")
+            # the tile policy asks for a Referer: only this address goes, never a path
+            self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             self.end_headers()
             self.wfile.write(body)
@@ -508,6 +631,9 @@ def make_server(session, port=0):
                         and (PAGE_DIR / m[1] / m[2]).is_file():
                     return self.send(200, (PAGE_DIR / m[1] / m[2]).read_bytes(),
                                      f"{PAGE_TYPES[m[1]]}; charset=utf-8")
+                if m := re.fullmatch(r"/vendor/leaflet/leaflet\.(css|js)", self.path):
+                    return self.send(200, (PAGE_DIR / self.path[1:]).read_bytes(),
+                                     f"{PAGE_TYPES[m[1]]}; charset=utf-8")
                 return self.send(404, {"error": "not found"})
             except Exception as err:
                 print(f"{self.path}: {err}")
@@ -526,6 +652,8 @@ def make_server(session, port=0):
                 except ValueError as err:
                     raise Rejected("not JSON") from err
                 need(isinstance(body, dict), "not an object")
+                if self.path == "/api/search":
+                    return self.send(200, {"results": session.search(body.get("q"))})
                 if self.path == "/api/print":
                     version = session.save_print(body.get("version"), body.get("id"),
                                                  body.get("fields"))
@@ -534,6 +662,9 @@ def make_server(session, port=0):
                 else:
                     return self.send(404, {"error": "not found"})
                 return self.send(200, {"version": version})
+            except Unreachable as err:
+                print(f"{self.path}: {err}")  # never the query
+                return self.send(502, {"error": str(err)})
             except Conflict as err:
                 return self.send(409, {"error": str(err)})
             except Rejected as err:

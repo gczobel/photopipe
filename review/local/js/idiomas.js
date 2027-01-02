@@ -45,7 +45,7 @@ const TEXTS = { en: {
 
 
   /* filtros */
-  'Sin revisar': 'Not reviewed', 'Sin fecha': 'No date', 'Sin lugar': 'No place', 'Sin evento': 'No event', 'Sin personas': 'No people',
+  'Sin revisar': 'Not reviewed', 'Sin fecha': 'No date', 'Sin lugar': 'No place', 'Lugar sin punto': 'Place without a point', 'Sin evento': 'No event', 'Sin personas': 'No people',
   'Con dudas': 'With doubts', 'Solo archivo': 'Archive only',
   /* grilla */
   'Línea de tiempo': 'Timeline', 's/f': 'n.d.', 'foto {n}': 'photo {n}', 'Foto {n}': 'Photo {n}', 'Dorso {n}': 'Back {n}',
@@ -94,6 +94,15 @@ const TEXTS = { en: {
   'Revisá el año: van cuatro números.': 'Check the year: it needs four digits.', 'Falta el mes.': 'The month is missing.', 'Ese día no existe.': 'That day does not exist.',
   'Día': 'Day', 'Mes': 'Month', 'Año': 'Year', 'Aproximada': 'Approximate', 'Es la década': 'It is the decade', 'Ctrl+Enter guarda': 'Ctrl+Enter saves',
 
+  /* mapa */
+  'Buscar en el mapa': 'Find on the map', 'Punto en el mapa': 'Point on the map', 'Buscar': 'Search', 'Buscando…': 'Searching…',
+  'Texto para buscar': 'Words to search for', 'Lugares encontrados': 'Places found', 'Punto elegido': 'Chosen point',
+  'Tocá el mapa o arrastrá el punto.': 'Tap the map or drag the point.',
+  'No se encontró nada. Podés tocar el mapa para marcar el punto a mano.': 'Nothing found. You can tap the map to set the point by hand.',
+  'No se pudo buscar. Revisá la conexión; el punto se puede marcar a mano.': 'Could not search. Check the connection; the point can be set by hand.',
+  'No se puede cargar el mapa. Revisá la conexión.': 'The map cannot be loaded. Check the connection.',
+  'Hay coordenadas escritas a mano que no se entienden. Aceptar las reemplaza.': 'There are hand-written coordinates that cannot be read. Accept replaces them.',
+  'Punto guardado en {photos}': 'Point saved in {photos}', 'Punto quitado en {photos}': 'Point removed from {photos}',
   /* teclas */
   'Inicio / Fin': 'Home / End', 'Shift+flechas': 'Shift+arrows', 'Ctrl+flechas, Espacio': 'Ctrl+arrows, Space',
   'Revisada, y pasar a la siguiente': 'Reviewed, and go to the next', 'Moverse': 'Move', 'Primera / última': 'First / last',

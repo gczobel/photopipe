@@ -21,6 +21,16 @@ function setField(photos, key, value, also = () => {}) {
   const set = SETTERS[key] || ((p, v) => { p[key] = v; });
   change(photos, p => { set(p, value); also(p); }, tr(value ? '{field}: guardado' : '{field}: quitado', { field: tr(FIELD_NAMES[key]) }));
 }
+/* El punto elegido va a todas las fotos con el mismo texto de lugar, en un solo paso. */
+function editPoint(anchor, p) {
+  const same = PHOTOS.filter(q => q.place === p.place);
+  openMap(anchor, {
+    place: p.place, start: p.point || same.find(q => q.point)?.point || null, unread: same.some(q => q.pointBad),
+    onSave: point => change(same, null,
+      tr(point ? 'Punto guardado en {photos}' : 'Punto quitado en {photos}', { photos: plural(same.length, 'foto', 'fotos') }),
+      () => same.forEach(q => { q.point = point && [...point]; if (point) q.pointBad = false; })),
+  });
+}
 const setAlbum = (photos, value) => change(photos, p => { p.album = value; }, value ? tr('En el álbum') : tr('Solo archivo'));
 function toggleAlbum(photos) {
   setAlbum(photos, photos.every(p => !p.album));

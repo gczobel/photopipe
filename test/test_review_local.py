@@ -1,9 +1,11 @@
 """review-local: saving into batch.yaml. Synthetic data only."""
 
 import http.client
+import io
 import json
 import os
 import threading
+import urllib.error
 
 import pytest
 from PIL import Image
@@ -34,6 +36,14 @@ prints:
   needs_check: []
 """
 PEOPLE = "people:\n- {id: ana-test, name: Ana Test, aliases: [Anita], relation: aunt}\n"
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise AssertionError("a test reached for the network")
+
+    monkeypatch.setattr(review_local, "urlopen", refuse)
 
 
 @pytest.fixture
@@ -125,6 +135,62 @@ def test_one_backup_per_session(folder, session):
     assert [p.read_text() for p in backups(folder)] == [BATCH]
 
 
+def test_coordinates_round_trip_and_clearing(folder, session):
+    obelisk = [-34.6037389, -58.3815704]
+    save(session, point=obelisk)
+    assert entry(folder)["coordinates"] == [-34.603739, -58.38157]
+    assert "  coordinates: [-34.603739, -58.38157]\n" in (folder / "batch.yaml").read_text()
+    assert session.page()["prints"][0]["point"] == [-34.603739, -58.38157]
+    save(session, point=[48.85837, 2.294481])
+    assert entry(folder)["coordinates"] == [48.85837, 2.294481]
+    save(session, point=None)
+    assert (folder / "batch.yaml").read_text() == BATCH
+
+
+@pytest.mark.parametrize("written", [
+    "  coordinates: [48.85837, 2.294481]\n",
+    "  coordinates:\n  - 48.85837\n  - 2.294481\n",
+])
+def test_hand_written_coordinates(folder, written):
+    text = BATCH.replace("  - another doubt\n", "  - another doubt\n" + written)
+    (folder / "batch.yaml").write_text(text)
+    session = review_local.Session(folder, None, photopipe)
+    assert session.page()["prints"][0]["point"] == [48.85837, 2.294481]
+    save(session, point=[-34.603739, -58.38157])
+    assert entry(folder)["coordinates"] == [-34.603739, -58.38157]
+    assert "# about the second print" in (folder / "batch.yaml").read_text()
+    save(session, point=None)
+    assert "coordinates" not in entry(folder)
+    assert "# about the second print" in (folder / "batch.yaml").read_text()
+    assert entry(folder)["needs_check"] == ["unclear word", "another doubt"]
+
+
+@pytest.mark.parametrize("written", ["somewhere", "[200, 0]", "[1.5]", "[.nan, 0]", "[true, 1]"])
+def test_malformed_coordinates_are_kept(folder, written):
+    text = BATCH.replace("  tone: bw", f"  coordinates: {written}\n  tone: bw")
+    (folder / "batch.yaml").write_text(text)
+    session = review_local.Session(folder, None, photopipe)
+    shown = session.page()["prints"][0]
+    assert (shown["point"], shown["pointBad"]) == (None, True)
+    save(session, point=None, note="x")  # not a change of the point
+    assert f"coordinates: {written}" in (folder / "batch.yaml").read_text()
+    save(session, note="")
+    save(session, point=[1, 2])
+    assert entry(folder)["coordinates"] == [1.0, 2.0]
+    save(session, point=None)  # undo: what was written comes back
+    assert (folder / "batch.yaml").read_text() == text
+
+
+@pytest.mark.parametrize("point", [
+    [91, 0], [0, 181], [float("nan"), 0], [float("inf"), 0], [10**400, 0], [1], [1, 2, 3],
+    ["1", "2"], [True, 1], "1,2", [], {},
+])
+def test_bad_coordinates_write_nothing(folder, session, point):
+    with pytest.raises(review_local.Rejected):
+        save(session, point=point)
+    assert (folder / "batch.yaml").read_text() == BATCH
+
+
 @pytest.mark.parametrize("fields", [
     {"rot": 45}, {"rot": True}, {"reviewed": "yes"}, {"place": 3}, {"people": ["nobody"]},
     {"date": {"q": "exacta", "y": "1950", "m": "2", "d": "30", "dec": False}},
@@ -180,12 +246,25 @@ def request(server, method, path, body=None, **headers):
     return answer.status, answer.read()
 
 
+def test_only_the_tiles_come_from_the_internet(server):
+    conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+    conn.request("GET", "/")
+    headers = conn.getresponse().headers
+    policy = headers["Content-Security-Policy"]
+    assert "img-src 'self' data: https://tile.openstreetmap.org;" in policy
+    assert policy.count("https:") == 1
+    assert headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
+
+
 def test_server_refuses_wrong_host_and_token(folder, server, session):
     assert request(server, "GET", "/")[0] == 200
     assert request(server, "GET", "/img/t/0001.jpg")[0] == 200
     assert request(server, "GET", "/img/c/0001.jpg")[0] == 200
     assert request(server, "GET", "/img/b/0002.jpg")[0] == 404
     assert request(server, "GET", "/js/../../photopipe.py")[0] == 404
+    assert request(server, "GET", "/vendor/leaflet/leaflet.js")[0] == 200
+    assert request(server, "GET", "/vendor/leaflet/leaflet.css")[0] == 200
+    assert request(server, "GET", "/vendor/leaflet/../../index.html")[0] == 404
     assert request(server, "GET", "/", Host="evil.example")[0] == 403
     body = json.dumps({"version": session.page()["version"], "id": "0001",
                        "fields": {"place": "Somewhere"}})
@@ -195,3 +274,66 @@ def test_server_refuses_wrong_host_and_token(folder, server, session):
     assert (folder / "batch.yaml").read_text() == BATCH
     assert request(server, "POST", "/api/print", body, **good)[0] == 200
     assert request(server, "POST", "/api/print", body, **good)[0] == 409
+
+
+OBELISK = {"display_name": "Obelisco, Buenos Aires", "lat": "-34.6037389", "lon": "-58.3815704",
+           "boundingbox": ["-34.604", "-34.603", "-58.382", "-58.381"]}
+
+
+@pytest.fixture
+def network(monkeypatch):
+    """A fake Nominatim and a clock that only moves when somebody sleeps."""
+    sent, now = [], [100.0]
+
+    def answer(request, timeout):
+        sent.append((request, timeout, now[0]))
+        return io.BytesIO(json.dumps([OBELISK, {"display_name": "no point"}]).encode())
+
+    monkeypatch.setattr(review_local, "urlopen", answer)
+    monkeypatch.setattr(review_local.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(review_local.time, "sleep", lambda s: now.__setitem__(0, now[0] + s))
+    return sent
+
+
+def search(server, body, key=None):
+    return request(server, "POST", "/api/search", json.dumps(body),
+                   **{"Content-Type": "application/json", "X-Token": key or server.token})
+
+
+def test_search_sends_the_query_only(server, network):
+    status, answer = search(server, {"q": " Obelisco, Buenos Aires "})
+    assert status == 200
+    assert json.loads(answer)["results"] == [{
+        "name": "Obelisco, Buenos Aires", "point": [-34.603739, -58.38157],
+        "box": [[-34.604, -58.382], [-34.603, -58.381]]}]
+    (sent, timeout, _), = network
+    assert sent.full_url == ("https://nominatim.openstreetmap.org/search"
+                             "?q=Obelisco%2C+Buenos+Aires&format=jsonv2&limit=5")
+    assert sent.header_items() == [("User-agent", "local-photo-review/1.0")]
+    assert timeout and sent.data is None
+
+
+def test_search_is_cached_and_throttled(server, network):
+    for query in ("Obelisco", "Obelisco", "Torre Eiffel", "Colosseum"):
+        assert search(server, {"q": query})[0] == 200
+    assert [when for *_, when in network] == [100.0, 101.0, 102.0]
+
+
+def test_search_refused_and_bad_queries_send_nothing(server, network):
+    assert search(server, {"q": "Obelisco"}, key="no")[0] == 403
+    for body in ({}, {"q": ""}, {"q": "  "}, {"q": 3}, {"q": "x" * 201}):
+        assert search(server, body)[0] == 400
+    assert not network
+
+
+@pytest.mark.parametrize("failure", [
+    urllib.error.URLError("offline"), TimeoutError(), b"<html>", b"{}",
+])
+def test_search_offline_or_broken(server, monkeypatch, failure):
+    def answer(request, timeout):
+        if isinstance(failure, bytes):
+            return io.BytesIO(failure)
+        raise failure
+
+    monkeypatch.setattr(review_local, "urlopen", answer)
+    assert search(server, {"q": "Obelisco"})[0] == 502
