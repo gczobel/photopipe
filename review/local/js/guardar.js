@@ -70,6 +70,6 @@ async function flush() {
 }
 function askReload(anchor) {
   openPopup(anchor, tr('El archivo cambió en el disco'), h('p', {}, tr('No se guardó nada encima. Recargá para ver esos cambios; lo que falta guardar se pierde.')),
-    buttons(primary(tr('Recargar'), () => location.reload()), plain(tr('Seguir acá'), closePopup)));
+    buttons(primary(tr('Recargar'), () => { dirty.clear(); newPeople.length = 0; location.reload(); }), plain(tr('Seguir acá'), closePopup)));
 }
 addEventListener('beforeunload', e => { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });

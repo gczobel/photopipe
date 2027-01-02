@@ -1611,7 +1611,7 @@ def main(argv=None):
                         help="review in the browser; every change is saved into batch.yaml")
     rl.add_argument("folder")
     rl.add_argument("--people", help=PEOPLE_HELP)
-    rl.add_argument("--port", type=int, default=0, help="default: a free one")
+    rl.add_argument("--port", type=int, help="default: 8765, or a free one if it is busy")
     rl.add_argument("--no-open", action="store_true", help="do not open the browser")
     rl.set_defaults(fn=cmd_review_local)
     cd = sub.add_parser("cards")

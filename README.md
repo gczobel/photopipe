@@ -44,8 +44,7 @@ Status: early. Eight commands work, the others are planned. See `PROJECT.md`.
   straight into `batch.yaml`, keeping its comments, with one timestamped backup per run
   (`batch.yaml.<date>-<time>.bak`); new people go into the people list. If the file changed
   on disk meanwhile, nothing is overwritten and the page offers to reload. The page's own
-  settings (language, sizes) are kept by the browser per address, so give `--port` to keep
-  them between runs. The page is in `review/local/`. Ctrl+C stops it.
+  settings (language, sizes) are kept by the browser for port 8765, the default. The page is in `review/local/`. Ctrl+C stops it.
 - `photopipe.py apply-review <folder> --edits FILE` applies the owner's edits from that
   page to `batch.yaml`. It checks everything first, changes nothing if one edit is
   bad, keeps `batch.yaml.bak` and keeps the comments in the file. People the owner added

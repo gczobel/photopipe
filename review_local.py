@@ -547,8 +547,17 @@ def make_server(session, port=0):
     return server
 
 
-def serve(session, port=0, open_browser=True):
-    server = make_server(session, port)
+# Always the same, because the browser keeps language and sizes per address.
+PORT = 8765
+
+
+def serve(session, port=None, open_browser=True):
+    try:
+        server = make_server(session, PORT if port is None else port)
+    except OSError:
+        if port is not None:
+            raise
+        server = make_server(session)  # the usual port is busy: any free one
     url = f"http://127.0.0.1:{server.server_port}/"
     print(f"Review page: {url}\nEvery change is saved into {session.path}. Ctrl+C stops.",
           flush=True)
