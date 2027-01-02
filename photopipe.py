@@ -1136,6 +1136,51 @@ def cmd_rotate(args):
 
 # ---------------------------------------------------------------- archive
 
+SCAN_SUFFIXES = (".jpg", ".jpeg", ".png")
+
+
+def print_scans(folder, photo, side):
+    return sorted(p for p in folder.glob(f"{photo}_{side}.*")
+                  if p.suffix.lower() in SCAN_SUFFIXES)
+
+
+def archive_print(archive, job, entry, photo):
+    """One reviewed print. Returns what was done; raises ValueError with its problems."""
+    folder, root = job["folder"], job["root"]
+    fronts = print_scans(folder, photo, "front")
+    backs = print_scans(folder, photo, "back")
+    keep_back = entry.get("keep_back") is True
+    if len(fronts) != 1:
+        raise ValueError("needs exactly one front scan")
+    with Image.open(fronts[0]) as im:
+        size = im.size if entry_rotation(entry) in (0, 180) else im.size[::-1]
+    where, tags, problems = archive.plan(entry, job["batch"], job["names"], size,
+                                         job["relations"])
+    card = print_card_id(job["batch"], entry)
+    outputs = [(fronts[0], entry.get("rotation"), tags, root / where / f"{card}.jpg")]
+    back = root / where / f"{card}{archive.BACK_SUFFIX}.jpg"
+    notes = []
+    if keep_back:
+        turn = entry.get("back_rotation") or 0
+        if len(backs) != 1:
+            problems.append("keep_back is set: it needs exactly one back scan")
+        elif turn not in (0, 90, 180, 270):
+            problems.append("back_rotation must be 0, 90, 180 or 270")
+        else:
+            outputs.append((backs[0], turn, archive.plan_back(card, entry, tags), back))
+    else:
+        notes = [f"keep_back is off but {p} exists: left there" for p in root.rglob(back.name)]
+    for *_, target in outputs:
+        problems += [f"already archived in another folder: {p}"
+                     for p in root.rglob(target.name) if p != target]
+    if problems:
+        raise ValueError(*problems)
+    if job["apply"]:
+        for scan, degrees, facts, target in outputs:
+            archive.write_finished(scan, degrees, facts, target)
+    return outputs, notes
+
+
 def cmd_archive(args):
     # `python -I` leaves this folder out of the import path.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -1143,11 +1188,9 @@ def cmd_archive(args):
 
     folder, root = Path(args.folder), Path(args.to).expanduser()
     _, data, path = load_batch(folder)
-    entry = next((e for e in (data or {}).get("prints") or [] if e["id"] == args.photo), None)
-    fronts = [p for p in folder.glob(f"{args.photo}_front.*")
-              if p.suffix.lower() in (".jpg", ".jpeg", ".png")]
-    if entry is None or len(fronts) != 1:
-        print(f"{args.photo}: needs an entry in {path} and exactly one front scan")
+    entries = (data or {}).get("prints") or []
+    if not entries:
+        print(f"No prints in {path}.")
         return 1
     names, relations, people_file = {}, {}, people_path(args)
     if people_file:
@@ -1157,27 +1200,54 @@ def cmd_archive(args):
             return 1
         names = {p["id"]: p["name"] for p in people["people"]}
         relations = {p["id"]: p.get("relation", "") for p in people["people"]}
-    with Image.open(fronts[0]) as im:
-        size = im.size if entry_rotation(entry) in (0, 180) else im.size[::-1]
-    where, tags, problems = archive.plan(entry, data, names, size, relations)
-    target = root / where / f"{print_card_id(data, entry)}.jpg"
-    problems += [f"already archived in another folder: {p}"
-                 for p in root.rglob(target.name) if p != target]
-    if problems:
-        print("\n".join(f"{args.photo}: {p}" for p in problems))
-        return 1
-    print(f"{fronts[0]} -> {target}\n{json.dumps(tags, ensure_ascii=False, indent=2)}")
-    for doubt in entry.get("needs_check") or []:
-        print(f"needs check: {doubt}")
-    if not args.apply:
-        print("\nDry run: nothing written. Add --apply to write it.")
-        return 0
-    if not shutil.which("exiftool"):
+    if args.apply and not shutil.which("exiftool"):
         print("exiftool is not installed")
         return 1
-    archive.write_finished(fronts[0], entry["rotation"], tags, target)
-    print(f"\nArchived {target}")
-    return 0
+    job = {"folder": folder, "root": root, "batch": data,
+           "names": names, "relations": relations, "apply": args.apply}
+
+    by_id = {}
+    for entry in entries:
+        by_id.setdefault(str(entry.get("id")), []).append(entry)
+    wanted = list(dict.fromkeys(args.photo or by_id))
+    single = len(wanted) == 1
+    skipped, failed, backs, folders = [], [], 0, {}
+    for photo in wanted:
+        found = by_id.get(photo, [])
+        if len(found) == 1 and found[0].get("reviewed") is not True:
+            skipped.append(photo)
+            continue
+        try:
+            if len(found) != 1:
+                raise ValueError(f"needs one entry in {path}, found {len(found)}")
+            outputs, notes = archive_print(archive, job, found[0], photo)
+        except Exception as err:  # one bad print must not stop the others
+            failed.append(photo)
+            for problem in err.args if isinstance(err, ValueError) else [err]:
+                print(f"{photo}: problem: {problem}")
+            continue
+        backs += len(outputs) - 1
+        where = outputs[0][3].parent.relative_to(root).as_posix()
+        folders[where] = folders.get(where, 0) + 1
+        for note in notes:
+            print(f"{photo}: {note}")
+        for doubt in found[0].get("needs_check") or []:
+            print(f"{photo}: needs check: {doubt}")
+        if single:
+            for scan, _, tags, target in outputs:
+                print(f"{scan} -> {target}\n{json.dumps(tags, ensure_ascii=False, indent=2)}")
+
+    for where, count in sorted(folders.items()):
+        print(f"{root / where}: {count} photos")
+    if skipped:
+        print(f"Skipped, not reviewed ({len(skipped)}): {', '.join(skipped)}")
+    done = sum(folders.values())
+    print(f"{done} photos and {backs} backs {'archived' if args.apply else 'ready'}, "
+          f"{len(skipped)} skipped, {len(failed)} with problems"
+          + (f" ({', '.join(failed)})" if failed else ""))
+    if not args.apply:
+        print("\nDry run: nothing written. Add --apply to write it.")
+    return 1 if failed else 0
 
 
 def cmd_review_local(args):
@@ -1652,7 +1722,8 @@ def main(argv=None):
     ro.set_defaults(fn=cmd_rotate)
     av = sub.add_parser("archive")
     av.add_argument("folder")
-    av.add_argument("--photo", required=True, help="print id, for example 0009")
+    av.add_argument("--photo", action="append",
+                    help="print id, for example 0009; repeatable (default: every print)")
     av.add_argument("--to", required=True, help="archive folder")
     av.add_argument("--people", help=PEOPLE_HELP)
     av.add_argument("--apply", action="store_true")
