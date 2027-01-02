@@ -14,6 +14,8 @@
             and cards.json, the data for the interactive review page, and
             publish-plan.json, the uploads and documents to publish it.
             The private people list: --people, or the people.yaml above the batch folder.
+  review-local  Serve the review page on this computer. Every change is saved into
+            batch.yaml (a timestamped backup first) and new people into the list.
   apply-review  Apply the owner's edits (a JSON file from the review page) to
             batch.yaml, and any new people to the people list. Checks everything
             first, keeps batch.yaml.bak and a dated people.yaml.<date>.bak.
@@ -535,7 +537,7 @@ def check_person(person, where):
     aliases = person.get("aliases", [])
     if not isinstance(aliases, list) or not all(isinstance(a, str) for a in aliases):
         problems.append(f"{where}: aliases must be a list of text")
-    for key in ("born", "note"):
+    for key in ("born", "note", "relation"):
         if key in person and not isinstance(person[key], str):
             problems.append(f"{where}: {key} must be text")
     return problems
@@ -586,7 +588,7 @@ def back_up_people(path):
     return backup
 
 
-def append_people(path, yaml, data, new):
+def append_people(path, yaml, data, new, write=None):
     """Add new people to the private list, keeping its comments and a dated backup."""
     back_up_people(path)
     for person in new:
@@ -597,6 +599,9 @@ def append_people(path, yaml, data, new):
         entry["aliases"] = flow_list([a.strip() for a in person.get("aliases", []) if a.strip()])
         entry["note"] = DoubleQuotedScalarString(str(person.get("note") or "").strip())
         data["people"].append(entry)
+    if write:
+        write(yaml, data, path)
+        return
     with path.open("w") as fh:
         yaml.dump(data, fh)
 
@@ -1174,6 +1179,25 @@ def cmd_archive(args):
     return 0
 
 
+def cmd_review_local(args):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import review_local
+
+    folder = Path(args.folder).expanduser()
+    if not (folder / "batch.yaml").is_file():
+        print(f"No batch.yaml in {folder}.")
+        return 1
+    people_file = people_path(args)
+    try:
+        session = review_local.Session(folder, people_file, sys.modules[__name__])
+    except review_local.Rejected as err:
+        print(err)
+        return 1
+    print(f"People list: {people_file}" if people_file else NO_PEOPLE_LIST)
+    review_local.serve(session, args.port, not args.no_open)
+    return 0
+
+
 IMMICH_KEY_FILE = Path("~/.config/photopipe/immich-key")
 
 
@@ -1583,6 +1607,13 @@ def main(argv=None):
     r = sub.add_parser("review")
     r.add_argument("folder")
     r.set_defaults(fn=cmd_review)
+    rl = sub.add_parser("review-local",
+                        help="review in the browser; every change is saved into batch.yaml")
+    rl.add_argument("folder")
+    rl.add_argument("--people", help=PEOPLE_HELP)
+    rl.add_argument("--port", type=int, default=0, help="default: a free one")
+    rl.add_argument("--no-open", action="store_true", help="do not open the browser")
+    rl.set_defaults(fn=cmd_review_local)
     cd = sub.add_parser("cards")
     cd.add_argument("folder")
     cd.add_argument("--people", help=PEOPLE_HELP)

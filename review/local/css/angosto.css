@@ -1,0 +1,28 @@
+/* Ventanas angostas. */
+@media(max-width:1100px){
+  .short{display:inline}#head .long{display:none}
+}
+@media(max-width:900px){
+  #head{gap:12px;padding:0 8px 0 12px}
+  #head>.size{display:none}
+  #work{grid-template-columns:46px minmax(0,1fr) 9px var(--pane,50%)}
+  .track::before{left:7px}.stop{left:3px;padding-left:13px;font-size:13px}.handle{left:1px}
+  #grid{padding-left:4px;padding-right:6px}
+}
+@media(max-width:600px){
+  #head{gap:10px}#head h1{font-size:18px}.tabs{gap:10px}
+  .filter .label,.pick-all,#head [data-k=keys]{display:none}
+  #work{grid-template-columns:42px minmax(0,1fr)}
+  #split,#inner-split{display:none}
+  #pane{display:none;position:fixed;inset:0;z-index:12}
+  #work.open>#pane{display:block}
+  .card .pick{display:none}
+  #grid.many .pick,.card[aria-selected=true] .pick{display:grid}
+  #bulkbar{display:flex;justify-content:space-between;gap:16px;position:absolute;left:0;right:8px;bottom:10px;z-index:9;padding:10px 14px;background:var(--ink);color:var(--paper);border-radius:5px}
+  /* en el teléfono la barra queda al pie, al alcance del pulgar */
+  #pane .inside{display:flex;flex-direction:column}
+  #pane .inside>*{flex:none}
+  #pane .inside>.data{flex:1 0 auto}
+  #pane .inside>.bar{order:1;border-top:1px solid var(--line)}
+  #pane .stage{--below:0px}
+}
