@@ -252,6 +252,9 @@ def test_server_refuses_wrong_host_and_token(folder, server, session):
     assert request(server, "GET", "/img/c/0001.jpg")[0] == 200
     assert request(server, "GET", "/img/b/0002.jpg")[0] == 404
     assert request(server, "GET", "/js/../../photopipe.py")[0] == 404
+    assert request(server, "GET", "/vendor/leaflet/leaflet.js")[0] == 200
+    assert request(server, "GET", "/vendor/leaflet/leaflet.css")[0] == 200
+    assert request(server, "GET", "/vendor/leaflet/../../index.html")[0] == 404
     assert request(server, "GET", "/", Host="evil.example")[0] == 403
     body = json.dumps({"version": session.page()["version"], "id": "0001",
                        "fields": {"place": "Somewhere"}})

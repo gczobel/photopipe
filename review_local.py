@@ -628,6 +628,9 @@ def make_server(session, port=0):
                         and (PAGE_DIR / m[1] / m[2]).is_file():
                     return self.send(200, (PAGE_DIR / m[1] / m[2]).read_bytes(),
                                      f"{PAGE_TYPES[m[1]]}; charset=utf-8")
+                if m := re.fullmatch(r"/vendor/leaflet/leaflet\.(css|js)", self.path):
+                    return self.send(200, (PAGE_DIR / self.path[1:]).read_bytes(),
+                                     f"{PAGE_TYPES[m[1]]}; charset=utf-8")
                 return self.send(404, {"error": "not found"})
             except Exception as err:
                 print(f"{self.path}: {err}")
