@@ -37,7 +37,18 @@ function renderBar(photos) {
 const leavePhoto = () => { ui.full = false; select([]); reveal(ui.cursor); markTime(); };
 const flip = () => { ui.back = !ui.back; ui.marking = false; renderPane(); };
 const toggleStrong = () => { ui.strong = !ui.strong; renderPane(); };
-const toggleMarking = () => { ui.marking = !ui.marking; renderPane(); };
+/* Sin volver a dibujar: así, al apretar afuera, lo apretado sigue en su lugar y recibe el clic. */
+function setMarking(on) {
+  ui.marking = on;
+  const photo = $('#pane .photo'), button = $('#pane [data-k="mark"]');
+  if (photo) { photo.classList.toggle('marking', on); photo.classList.remove('zoomed'); }
+  if (button) button.setAttribute('aria-pressed', String(on));
+}
+const toggleMarking = () => setMarking(!ui.marking);
+/* Se marcan todas las caras que hagan falta, hasta apretar fuera de la foto (o el botón, M o Esc). */
+addEventListener('pointerdown', e => {
+  if (ui.marking && !e.target.closest('.photo, .popup, [data-k="mark"]')) setMarking(false);
+}, true);
 
 let topBeforeFull = 0;
 function setFull(full) {
@@ -64,7 +75,8 @@ function renderStage(p) {
   const back = ui.back && p.hasBack, side = back ? 'b' : 'f', a = ratio(p, side);
   const photo = h('div', { cls: 'photo' + (ui.marking && !back ? ' marking' : ''), style: `--ar:${a}` }, bigPicture(p, back ? (ui.strong ? 'c' : 'b') : 'f'));
   if (!back) p.faces.forEach((face, i) => photo.append(faceButton(p, face, i)));
-  if (ui.marking && !back) enableMarking(photo, p); else enableZoom(photo);
+  enableZoom(photo);
+  if (!back) enableMarking(photo, p);
   return h('div', { cls: 'stage' + (a > 1 ? ' wide' : '') + (p.hasBack ? ' has-back' : ''), style: `--ar:${a}` }, photo,
     p.hasBack && h('button', { cls: 'peek', style: `--peek-ar:${ratio(p, back ? 'f' : 'b')}`, 'data-k': 'peek', 'aria-label': back ? tr('Volver al frente') : tr('Ver el dorso'), onclick: flip },
       picture(p, back ? 't' : 'b'), h('span', {}, back ? tr('Frente') : tr('Dorso'))));
@@ -77,6 +89,7 @@ function enableZoom(photo) {
     photo.style.setProperty('--y', (e.clientY - r.top) / r.height * 100 + '%');
   };
   photo.addEventListener('click', e => {
+    if (ui.marking) return;
     const img = photo.querySelector('img');
     /* hasta el tamaño real de la copia, o algo más si ya se ve casi entera */
     photo.style.setProperty('--zoom', clamp(1.8, img.naturalWidth / img.offsetWidth, 3));
@@ -104,6 +117,7 @@ function enableMarking(photo, p) {
   };
   const boxTo = end => ({ left: Math.min(start.x, end.x), top: Math.min(start.y, end.y), width: Math.abs(start.x - end.x), height: Math.abs(start.y - end.y) });
   photo.addEventListener('pointerdown', e => {
+    if (!ui.marking || e === closedPopup) return;     /* el clic que cierra una ventana no marca otra cara */
     start = at(e);
     draft = h('div', { cls: 'draft' });
     photo.append(draft);
@@ -120,7 +134,6 @@ function enableMarking(photo, p) {
       ? { x: start.x, y: start.y, w: 9, h: faceHeight(p, 9), who: '' }
       : { x: box.left + box.width / 2, y: box.top + box.height / 2, w: box.width, h: box.height, who: '' };
     start = null;
-    ui.marking = false;
     change([p], photo => { photo.faces.push(face); }, tr('Cara marcada'));
     const index = p.faces.length - 1;
     editFace($(`#pane [data-k="face${index}"]`), p, index);
