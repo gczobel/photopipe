@@ -27,6 +27,7 @@ const ICONS = {
   note: 'M6 3h9l4 4v14H6zM9 11h7M9 15h7',
   text: 'M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3',
   origin: 'M4 7h6l2 2h8v10H4z',
+  album: 'M6 4h13v16H6zM9 4v16M12 9h4',
   out: 'M4 7h16M6 7v13h12V7M9 4h6M10 12h4',
   check: 'M5 13l4 4L19 7',
   rotateLeft: 'M4 4v6h6M4.5 10A8 8 0 114 15',

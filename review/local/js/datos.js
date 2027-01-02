@@ -71,14 +71,15 @@ function byYear(photos, grouped) {
 /* ---- filtros ---- */
 const openDoubts = p => p.doubts.filter(d => !d.state);
 const FILTERS = [
-  { id: 'todo', label: 'Sin revisar', icon: 'check', test: p => !p.reviewed },
+  { id: 'album', divider: true, label: 'En el álbum', icon: 'album', test: p => p.album },
+  { id: 'out', label: 'Solo archivo', icon: 'out', test: p => !p.album },
+  { id: 'todo', divider: true, label: 'Sin revisar', icon: 'check', test: p => !p.reviewed },
   { id: 'date', label: 'Sin fecha', icon: 'date', test: p => !p.date.y },
   { id: 'place', label: 'Sin lugar', icon: 'place', test: p => !p.place },
   { id: 'point', label: 'Lugar sin punto', icon: 'place', test: p => !!p.place && !p.point },
   { id: 'event', label: 'Sin evento', icon: 'event', test: p => !p.event },
   { id: 'people', label: 'Sin personas', icon: 'people', test: p => !p.people.length },
   { id: 'doubt', label: 'Con dudas', icon: 'doubt', test: p => openDoubts(p).length > 0 },
-  { id: 'out', label: 'Solo archivo', icon: 'out', test: p => !p.album },
 ];
 const filterById = id => FILTERS.find(f => f.id === id);
 
