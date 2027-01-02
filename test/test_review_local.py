@@ -246,6 +246,16 @@ def request(server, method, path, body=None, **headers):
     return answer.status, answer.read()
 
 
+def test_only_the_tiles_come_from_the_internet(server):
+    conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+    conn.request("GET", "/")
+    headers = conn.getresponse().headers
+    policy = headers["Content-Security-Policy"]
+    assert "img-src 'self' data: https://tile.openstreetmap.org;" in policy
+    assert policy.count("https:") == 1
+    assert headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
+
+
 def test_server_refuses_wrong_host_and_token(folder, server, session):
     assert request(server, "GET", "/")[0] == 200
     assert request(server, "GET", "/img/t/0001.jpg")[0] == 200

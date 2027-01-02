@@ -11,7 +11,7 @@
 }
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
-.k-date{--c:var(--date)}.k-place{--c:var(--place)}.k-event{--c:var(--event)}.k-people{--c:var(--people)}.k-doubt{--c:var(--doubt)}
+.k-date{--c:var(--date)}.k-place{--c:var(--place)}.k-event{--c:var(--event)}.k-people{--c:var(--people)}.k-doubt{--c:var(--doubt)}.k-point{--c:var(--place)}
 
 /* Letras: 12 marcas, 13 detalles y fichas, 14 controles, 18 datos, 22 título, 26 años. */
 *{box-sizing:border-box;min-width:0;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
@@ -79,6 +79,15 @@ svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:
 .size-row{display:flex;gap:12px;align-items:center;justify-content:space-between}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13px}
 .keys dt{white-space:nowrap}.keys dd{color:var(--mute)}
+
+/* ---- mapa ---- */
+.search-row{display:flex;gap:6px}
+.search-row input{flex:1}
+.map{height:200px;border:1px solid var(--line);border-radius:4px;background:var(--shade);isolation:isolate}
+.map.leaflet-grab,.map .leaflet-interactive{cursor:crosshair}
+.pin{border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px #fff}
+.map .pin{cursor:grab}
+.found{max-height:112px;font-size:13px}
 
 #toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:60;display:flex;gap:18px;width:max-content;max-width:calc(100vw - 16px);padding:9px 16px;background:var(--ink);color:var(--paper);border-radius:5px}
 #toast button{text-decoration:underline;text-underline-offset:3px;white-space:nowrap}

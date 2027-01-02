@@ -45,6 +45,10 @@ Status: early. Eight commands work, the others are planned. See `PROJECT.md`.
   (`batch.yaml.<date>-<time>.bak`); new people go into the people list. If the file changed
   on disk meanwhile, nothing is overwritten and the page offers to reload. The page's own
   settings (language, sizes) are kept by the browser for port 8765, the default. The page is in `review/local/`. Ctrl+C stops it.
+  Next to a photo's place, a map sets one point for every photo with that same place text; it is
+  saved as `coordinates: [latitude, longitude]`, which `archive` writes as GPS. The map uses
+  OpenStreetMap: tiles are loaded only while the map is open, and pressing Search sends the words
+  in the search box, nothing else, to Nominatim. Leaflet is vendored in `review/local/vendor/`.
 - `photopipe.py apply-review <folder> --edits FILE` applies the owner's edits from that
   page to `batch.yaml`. It checks everything first, changes nothing if one edit is
   bad, keeps `batch.yaml.bak` and keeps the comments in the file. People the owner added

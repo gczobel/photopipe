@@ -39,6 +39,7 @@ ROTATIONS = (0, 90, 180, 270)
 # second, a User-Agent of our own, cached results, no search while typing
 NOMINATIM = "https://nominatim.openstreetmap.org/search"
 AGENT = "local-photo-review/1.0"
+TILE_HOST = "https://tile.openstreetmap.org"  # the page asks for tiles, not this server
 TEXT_KEYS = {"place": "place", "event": "event", "note": "note", "origin": "origin",
              "text": "back_text"}
 FLAG_KEYS = {"reviewed": "reviewed", "keepBack": "keep_back", "album": "archive_only"}
@@ -600,10 +601,12 @@ def make_server(session, port=0):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            # nothing from the internet, and no other page may frame this one
+            # from the internet only the map tiles, and no other page may frame this one
             self.send_header("Content-Security-Policy",
                              "default-src 'self'; style-src 'self' 'unsafe-inline'; "
-                             "img-src 'self' data:; frame-ancestors 'none'")
+                             f"img-src 'self' data: {TILE_HOST}; frame-ancestors 'none'")
+            # the tile policy asks for a Referer: only this address goes, never a path
+            self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             self.end_headers()
             self.wfile.write(body)

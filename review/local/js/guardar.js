@@ -4,7 +4,7 @@
 const versions = { print: LOTE.version, person: LOTE.peopleVersion };
 const dirty = new Map();   /* id de foto -> campos sin guardar */
 const newPeople = [];
-const NOT_SAVED = ['dateProposed', 'eventProposed'];
+const NOT_SAVED = ['dateProposed', 'eventProposed', 'pointBad'];
 let saveState = 'saved', saveTimer, sending = false, stale = false, lastError = '';
 
 const unsaved = () => sending || dirty.size > 0 || newPeople.length > 0;
