@@ -5,6 +5,7 @@ Scans are only read. The page speaks its own field names and units; the conversi
 to batch.yaml happens here.
 """
 import hashlib
+import http.client
 import json
 import math
 import os
@@ -14,11 +15,14 @@ import shutil
 import stat
 import tempfile
 import threading
+import time
 import webbrowser
 from datetime import date as Date
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 
 from PIL import Image
 from ruamel.yaml import YAML
@@ -31,6 +35,10 @@ SIZES = {"f": ("front", 1400), "b": ("back", 1400), "c": ("back", 1400), "t": ("
 MAX_BODY = 1_000_000
 MAX_TEXT = 10_000
 ROTATIONS = (0, 90, 180, 270)
+# https://operations.osmfoundation.org/policies/nominatim/: at most one request per
+# second, a User-Agent of our own, cached results, no search while typing
+NOMINATIM = "https://nominatim.openstreetmap.org/search"
+AGENT = "local-photo-review/1.0"
 TEXT_KEYS = {"place": "place", "event": "event", "note": "note", "origin": "origin",
              "text": "back_text"}
 FLAG_KEYS = {"reviewed": "reviewed", "keepBack": "keep_back", "album": "archive_only"}
@@ -42,6 +50,10 @@ class Rejected(Exception):
 
 class Conflict(Exception):
     """The file on disk is not the one the page loaded: nothing was written."""
+
+
+class Unreachable(Exception):
+    """The place search did not answer."""
 
 
 def need(condition, message):
@@ -345,6 +357,58 @@ def apply_field(entry, key, value, tool, added, unread):
                 put_list(entry, name, now, tool, added)
 
 
+# ---------------------------------------------------------------- place search
+
+def found_view(item):
+    """One Nominatim result, or None. Its text is untrusted: the page shows it as text."""
+    try:
+        name, point = str(item["display_name"])[:300], point_of([item["lat"], item["lon"]])
+    except (TypeError, KeyError):
+        return None
+    if point is None:
+        return None
+    box = item.get("boundingbox")  # south, north, west, east
+    if isinstance(box, list) and len(box) == 4:
+        corners = [point_of([box[0], box[2]]), point_of([box[1], box[3]])]
+        box = corners if all(corners) else None
+    else:
+        box = None
+    return {"name": name, "point": point, "box": box}
+
+
+class PlaceSearch:
+    """Sends the words of one query to OpenStreetMap, and nothing else."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.cache = {}
+        self.last = -math.inf
+
+    def __call__(self, query):
+        need(isinstance(query, str) and 0 < len(query.strip()) <= 200, "search: no words")
+        query = query.strip()
+        with self.lock:
+            if query in self.cache:
+                return self.cache[query]
+            time.sleep(max(0.0, self.last + 1 - time.monotonic()))
+            url = f"{NOMINATIM}?{urlencode({'q': query, 'format': 'jsonv2', 'limit': 5})}"
+            request = Request(url, headers={"User-Agent": AGENT})  # noqa: S310 - fixed https
+            try:
+                with urlopen(request, timeout=10) as answer:  # noqa: S310
+                    items = json.loads(answer.read(MAX_BODY))
+                if not isinstance(items, list):
+                    raise ValueError("not a list of places")
+            except (OSError, ValueError, http.client.HTTPException) as err:
+                raise Unreachable(str(err)) from err
+            finally:
+                self.last = time.monotonic()
+            found = [view for item in items[:5] if (view := found_view(item))]
+            if len(self.cache) >= 100:
+                del self.cache[next(iter(self.cache))]
+            self.cache[query] = found
+            return found
+
+
 # ---------------------------------------------------------------- one run
 
 class Session:
@@ -354,6 +418,7 @@ class Session:
         self.people_file = Path(people_file) if people_file else None
         self.tool = tool
         self.lock = threading.Lock()
+        self.search = PlaceSearch()
         self.yaml = round_trip()  # one object: put() tells new keys apart by entry identity
         self.added = set()
         self.unread = {}  # id(entry) -> malformed coordinates replaced in this run
@@ -581,6 +646,8 @@ def make_server(session, port=0):
                 except ValueError as err:
                     raise Rejected("not JSON") from err
                 need(isinstance(body, dict), "not an object")
+                if self.path == "/api/search":
+                    return self.send(200, {"results": session.search(body.get("q"))})
                 if self.path == "/api/print":
                     version = session.save_print(body.get("version"), body.get("id"),
                                                  body.get("fields"))
@@ -589,6 +656,9 @@ def make_server(session, port=0):
                 else:
                     return self.send(404, {"error": "not found"})
                 return self.send(200, {"version": version})
+            except Unreachable as err:
+                print(f"{self.path}: {err}")  # never the query
+                return self.send(502, {"error": str(err)})
             except Conflict as err:
                 return self.send(409, {"error": str(err)})
             except Rejected as err:
