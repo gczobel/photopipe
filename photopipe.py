@@ -1307,7 +1307,8 @@ def cmd_immich(args):
 
     root = Path(args.archive).expanduser()
     key_file = Path(args.key_file).expanduser()
-    photos = sorted(root.rglob(args.photo + ".jpg" if args.photo else "*.jpg"))
+    names = [args.photo, args.photo + "-dorso"] if args.photo else ["*"]
+    photos = sorted({p for name in names for p in root.rglob(name + ".jpg")})
     if not args.url or not key_file.is_file() or not photos:
         print("Needs --url (or PHOTOPIPE_IMMICH_URL), the API key in "
               f"{key_file}, and at least one finished photo in {root}")
@@ -1317,10 +1318,13 @@ def cmd_immich(args):
         people = immich.all_people(call)
         for photo in photos:
             relative = photo.relative_to(root)
-            origin, regions = immich.read_facts(photo)
+            origin, regions, archive_only = immich.read_facts(photo)
+            if photo.stem.endswith("-dorso"):
+                regions = []  # there are no faces to name on the back of a print
             lines, ok = immich.sync_photo(
                 call, f"{args.mount.rstrip('/')}/{relative.as_posix()}",
-                immich.album_names(relative, origin), regions, people, args.apply)
+                immich.album_names(relative, origin), regions, people, args.apply,
+                archive_only)
             failed += not ok
             print("\n  ".join([str(relative), *lines]))
     except (RuntimeError, OSError) as err:

@@ -9,6 +9,7 @@ import pytest
 from PIL import Image
 
 import archive
+import immich
 
 SCRIPT = Path(__file__).resolve().parent.parent / "photopipe.py"
 BATCH = """\
@@ -200,6 +201,11 @@ def test_back_archive_only_relation_and_slash(tmp_path):
     for done, tags in ((front, photo), (back, other)):
         assert b"NOTA-SECRETA" not in done.read_bytes()
         assert "NOTA-SECRETA" not in json.dumps(tags)
+
+    origin, _, archive_only = immich.read_facts(front)
+    assert (origin, archive_only) == ("Caja / Prueba", True)
+    assert immich.album_names(front.relative_to(out), origin) == [
+        "1968 · Picnic", "Origen · Caja / Prueba"]
 
     # keep_back turned off: the file stays and is reported
     (folder / "batch.yaml").write_text(json.dumps(
