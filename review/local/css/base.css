@@ -1,0 +1,85 @@
+/* Papel y tinta: colores, letras, cabecera y ventanas chicas. */
+:root{
+  color-scheme:light dark;
+  --serif:P052,Palatino,serif;--sans:"Adwaita Sans",system-ui,sans-serif;
+  --paper:light-dark(#e9ecea,#151a1f);--sheet:light-dark(#f8f9f8,#1e252c);--shade:light-dark(#dfe4e1,#29323a);
+  --ink:light-dark(#1b2430,#e4e8ec);--mute:light-dark(#525d6a,#9ba7b4);--line:light-dark(#c5cdca,#36414b);
+  --accent:light-dark(#23408e,#9db4f0);--on-accent:light-dark(#fff,#101a33);
+  /* un color por dato, distinguibles también para daltónicos (Okabe-Ito) */
+  --date:light-dark(#0067a5,#5fb4ec);--place:light-dark(#a65800,#f2a93b);--event:light-dark(#a13d7c,#e38cc4);
+  --people:light-dark(#007556,#3ecfa4);--doubt:light-dark(#5b5f97,#b1b5f5);
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+.k-date{--c:var(--date)}.k-place{--c:var(--place)}.k-event{--c:var(--event)}.k-people{--c:var(--people)}.k-doubt{--c:var(--doubt)}
+
+/* Letras: 12 marcas, 13 detalles y fichas, 14 controles, 18 datos, 22 título, 26 años. */
+*{box-sizing:border-box;min-width:0;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden}
+body{background:var(--paper);color:var(--ink);font:14px/1.45 var(--sans)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;text-align:left}
+button:disabled{opacity:.3;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1,h2,h3,p,dl,dd{margin:0;font-weight:400}
+h1,h2,h3{font-family:var(--serif)}
+svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;color:var(--c,currentColor)}
+
+.link{color:var(--accent)}.link:hover{text-decoration:underline;text-underline-offset:3px}
+.row{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.hint{color:var(--mute);font-size:13px}
+.picture{position:relative;display:block;overflow:hidden}
+.picture img{position:absolute;left:50%;top:50%;display:block;max-width:none;transform:translate(-50%,-50%) rotate(var(--turn))}
+
+#app{height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr)}
+
+/* ---- cabecera: una fila ---- */
+#head{display:flex;align-items:center;gap:16px;height:46px;padding:0 14px 0 18px;border-bottom:1px solid var(--line);white-space:nowrap}
+#head h1{font-size:22px}
+.tabs{display:flex;gap:14px}
+.tabs button{color:var(--mute);padding:3px 0;border-bottom:2px solid transparent}
+.tabs button:hover{color:var(--ink)}
+.tabs button[aria-pressed=true]{color:var(--ink);border-color:var(--accent)}
+.short{display:none}
+.filter{display:flex;align-items:center;border-radius:5px}
+.filter button{display:flex;align-items:center;gap:7px;padding:4px 8px;border-radius:5px}
+.filter button:hover,.icon-button:hover{background:var(--shade)}
+.filter.on{background:var(--sheet);box-shadow:inset 0 0 0 1.5px var(--c,var(--ink))}
+.filter.on button+button{padding:4px 6px}.filter.on button+button svg{width:14px;height:14px;color:var(--mute)}
+.progress{margin-left:auto;font:italic 18px/1 var(--serif);padding:5px 0 6px;background:linear-gradient(var(--accent),var(--accent)) 0 100%/calc(var(--done)*100%) 2px no-repeat,linear-gradient(var(--line),var(--line)) 0 100%/100% 2px no-repeat}
+.size{width:110px;accent-color:var(--accent)}
+.icon-button{width:30px;height:30px;display:grid;place-items:center;border-radius:5px;color:var(--mute)}
+.dots svg{stroke-width:3}
+.filter.still{gap:7px;padding:4px 8px}
+
+/* ---- ventanas chicas ---- */
+.group-switch{width:100%;padding-top:10px;border-top:1px solid var(--line)}.group-switch small{margin-left:auto}
+.popup{position:fixed;z-index:50;width:316px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;display:grid;gap:10px;padding:14px;background:var(--sheet);border:1px solid var(--line);border-radius:6px;box-shadow:0 12px 40px #0005}
+.popup h3{font-size:18px;line-height:1.2}
+.popup input:not([type=checkbox],[type=range]),.popup select,.popup textarea{width:100%;padding:7px 9px;background:transparent;border:1px solid var(--line);border-radius:4px}
+.popup textarea{min-height:150px;font:italic 18px/1.45 var(--serif);resize:vertical}
+.popup option{background:var(--sheet)}
+.popup .tabs{justify-content:space-between}
+.btn{border:1px solid var(--line);border-radius:4px;padding:5px 11px}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.check{display:flex;gap:7px;align-items:center;cursor:pointer}
+.check input{width:16px;height:16px;margin:0;accent-color:var(--accent)}
+.date-fields{display:grid;grid-template-columns:58px 1fr 74px;gap:6px}
+.date-fields :disabled{opacity:.35}
+.preview{font:italic 18px/1.3 var(--serif)}
+.error{color:var(--place)}
+.options,.menu{display:grid;max-height:264px;overflow:auto;margin:0 -6px}
+.option,.menu button{display:flex;gap:10px;align-items:center;padding:6px 8px;border-radius:4px}
+.option{justify-content:space-between}
+.option small,.menu small{color:var(--mute);font-size:13px;text-align:right}
+.menu small{margin-left:auto}.menu i{width:18px}
+.option:hover,.option[aria-selected=true],.menu button:hover,.menu button[aria-pressed=true]{background:var(--shade)}
+.size-row{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13px}
+.keys dt{white-space:nowrap}.keys dd{color:var(--mute)}
+
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:60;display:flex;gap:18px;width:max-content;max-width:calc(100vw - 16px);padding:9px 16px;background:var(--ink);color:var(--paper);border-radius:5px}
+#toast button{text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+.save-state{font-size:13px;color:var(--mute)}.save-state.failed{color:var(--place);text-decoration:underline}

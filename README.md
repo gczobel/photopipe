@@ -5,7 +5,7 @@ sheet-fed scanner. It turns a batch of scans into front and back pairs, finds th
 backs that have writing, and leaves the rest of the work (reading the notes,
 color, dates, import into a photo library) to later steps.
 
-Status: early. Seven commands work, the others are planned. See `PROJECT.md`.
+Status: early. Eight commands work, the others are planned. See `PROJECT.md`.
 
 ## What it does today
 
@@ -39,6 +39,12 @@ Status: early. Seven commands work, the others are planned. See `PROJECT.md`.
   when it is missing, and the page shows it. With the private people list (the
   `people.yaml` above the batch folder, or `--people FILE`, see `docs/people.md`) it also passes each print's `people` and the
   list to the page, and flags an implausible age in `needs_check` (`--lang es` for Spanish).
+- `photopipe.py review-local <folder> [--people FILE] [--port N] [--no-open]` serves the
+  review page on this computer only (127.0.0.1) and opens the browser. Every change is saved
+  straight into `batch.yaml`, keeping its comments, with one timestamped backup per run
+  (`batch.yaml.<date>-<time>.bak`); new people go into the people list. If the file changed
+  on disk meanwhile, nothing is overwritten and the page offers to reload. The page's own
+  settings (language, sizes) are kept by the browser for port 8765, the default. The page is in `review/local/`. Ctrl+C stops it.
 - `photopipe.py apply-review <folder> --edits FILE` applies the owner's edits from that
   page to `batch.yaml`. It checks everything first, changes nothing if one edit is
   bad, keeps `batch.yaml.bak` and keeps the comments in the file. People the owner added
