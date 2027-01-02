@@ -5,7 +5,7 @@ sheet-fed scanner. It turns a batch of scans into front and back pairs, finds th
 backs that have writing, and leaves the rest of the work (reading the notes,
 color, dates, import into a photo library) to later steps.
 
-Status: early. Eight commands work, the others are planned. See `PROJECT.md`.
+Status: early. The commands below work, others are planned. See `PROJECT.md`.
 
 ## What it does today
 
@@ -53,6 +53,17 @@ Status: early. Eight commands work, the others are planned. See `PROJECT.md`.
   page to `batch.yaml`. It checks everything first, changes nothing if one edit is
   bad, keeps `batch.yaml.bak` and keeps the comments in the file. People the owner added
   on the page are appended to the people list (same option), with a dated backup (`people.yaml.YYYY-MM-DD.bak`).
+- `photopipe.py archive <folder> --to DIR [--photo ID] [--originals DIR] [--apply]` turns
+  every print marked `reviewed: true` (or only each `--photo`) into an upright JPEG with its
+  facts inside, filed as `year/event/<batch>-<id>.jpg`. With `keep_back` the back goes beside
+  it as `<batch>-<id>-dorso.jpg`, and `archive_only` adds the tag `solo archivo`. A person's
+  `relation` appears in the description only. `--originals` also copies the scans, byte for
+  byte, to `DIR/<batch>/` with `batch.yaml` and the people list, and never overwrites a scan.
+  Dry run until `--apply`. It needs `exiftool`.
+- `photopipe.py immich <archive> --mount PATH --url URL [--photo ID] [--apply]` puts archived
+  photos into their event and origin albums (never a `solo archivo` one) and names the faces
+  Immich detected. The API key is read from `~/.config/photopipe/immich-key`. Dry run until
+  `--apply`.
 - `photopipe.py people match NAME | add --name NAME | alias ID SPELLING...` looks up a written
   name in the private people list (exact, ambiguous, a close misspelling, or none), adds a
   new person, or records another spelling. The skill uses it to keep the list up to date

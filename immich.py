@@ -9,6 +9,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from archive import ARCHIVE_ONLY
+
 MIN_OVERLAP = 0.30  # hand-drawn boxes overlapped the detected face by 0.33 to 0.63
 
 
@@ -32,12 +34,15 @@ def connect(url, key):
 
 
 def read_facts(photo):
-    """(origin, face regions) written in a finished photo."""
+    """(origin, face regions, archive only) written in a finished photo."""
     out = subprocess.run(  # noqa: S603 - fixed program, no shell
         ["exiftool", "-j", "-struct", "-XMP-photoshop:Source",  # noqa: S607
-         "-XMP-mwg-rs:RegionInfo", str(photo)], check=True, capture_output=True, text=True)
+         "-XMP-mwg-rs:RegionInfo", "-XMP-digiKam:TagsList", str(photo)],
+        check=True, capture_output=True, text=True)
     tags = json.loads(out.stdout)[0]
-    return str(tags.get("Source", "")), (tags.get("RegionInfo") or {}).get("RegionList", [])
+    keywords = tags.get("TagsList") or []
+    return (str(tags.get("Source", "")), (tags.get("RegionInfo") or {}).get("RegionList", []),
+            ARCHIVE_ONLY in (keywords if isinstance(keywords, list) else [keywords]))
 
 
 def album_names(relative, origin):
@@ -71,13 +76,23 @@ def overlap(area, face):
     return both / union if union else 0
 
 
-def sync_photo(call, path, albums, regions, people, apply):
-    """Bring one photo's albums and faces up to date. Returns (report lines, ok)."""
+def sync_photo(call, path, albums, regions, people, apply, archive_only=False):
+    """Bring one photo's albums and faces up to date. Returns (report lines, ok).
+
+    An archive-only photo is added to no album, and one it is already in is reported.
+    """
     hits = call("POST", "/search/metadata",
                 {"filter": {"originalPath": {"eq": path}}})["assets"]["items"]
     if len(hits) != 1:
         return [f"found {len(hits)} times in Immich, expected once (scan the library?)"], False
     asset, lines, ok = hits[0]["id"], [], True
+    if archive_only and albums:
+        inside = {a["albumName"] for a in call("GET", f"/albums?assetId={asset}")}
+        for name in albums:
+            if name in inside:
+                lines.append(f"album {name!r}: has this {ARCHIVE_ONLY!r} photo, left there")
+                ok = False
+        albums = []
     for name in albums:
         found = [a for a in call("GET", "/albums?name=" + urllib.parse.quote(name))
                  if a["albumName"] == name]
