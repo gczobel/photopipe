@@ -1149,16 +1149,17 @@ def cmd_archive(args):
     if entry is None or len(fronts) != 1:
         print(f"{args.photo}: needs an entry in {path} and exactly one front scan")
         return 1
-    names, people_file = {}, people_path(args)
+    names, relations, people_file = {}, {}, people_path(args)
     if people_file:
         _, people, problems = load_people(people_file)
         if problems:
             print("\n".join(problems))
             return 1
         names = {p["id"]: p["name"] for p in people["people"]}
+        relations = {p["id"]: p.get("relation", "") for p in people["people"]}
     with Image.open(fronts[0]) as im:
         size = im.size if entry_rotation(entry) in (0, 180) else im.size[::-1]
-    where, tags, problems = archive.plan(entry, data, names, size)
+    where, tags, problems = archive.plan(entry, data, names, size, relations)
     target = root / where / f"{print_card_id(data, entry)}.jpg"
     problems += [f"already archived in another folder: {p}"
                  for p in root.rglob(target.name) if p != target]

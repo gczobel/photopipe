@@ -45,8 +45,28 @@ def date_words(date, bound=""):
     return f"{before}{int(parts[2])} de {month} de {parts[0]}"
 
 
-def plan(entry, batch, names, size):
-    """(folder, exiftool tags, problems) for one print. `names`: person id -> full name.
+def date_doubt(date, bound):
+    if not date:
+        return "sin fecha"
+    return "fecha aproximada" if len(date) < 10 or bound in BOUND_WORDS else ""
+
+
+def tag_list(*words):
+    """Keywords, without empty or repeated ones. A "/" would split a tag in two levels."""
+    return list(dict.fromkeys(re.sub(r"\s*/\s*", " - ", w).strip() for w in words if w))
+
+
+def describe(tags, description, keywords):
+    """`tags` plus the description and keywords, each in every place that is read."""
+    return {**tags, "EXIF:ImageDescription": description, "XMP-dc:Description": description,
+            "IPTC:Caption-Abstract": description, "XMP-dc:Subject": keywords,
+            "XMP-digiKam:TagsList": keywords, "IPTC:Keywords": keywords}
+
+
+def plan(entry, batch, names, size, relations=None):
+
+    """(folder, exiftool tags, problems) for one print. `names`: person id -> full name,
+    `relations`: person id -> who they are to the family (only the description says it).
 
     `size` is the upright photo in pixels. Faces are fractions of the upright photo:
     {person: id, x: left, y: top, w: width, h: height}.
@@ -71,8 +91,11 @@ def plan(entry, batch, names, size):
         return names.get(pid, "")
 
     faces = entry.get("faces") or []
-    people = list(dict.fromkeys(
-        name_of(p) for p in [*(entry.get("people") or []), *(f.get("person") for f in faces)]))
+    ids = list(dict.fromkeys(
+        [*(entry.get("people") or []), *(f.get("person") for f in faces)]))
+    people = list(dict.fromkeys(name_of(p) for p in ids))
+    told = [names.get(p, "") + (f" ({r})" if (r := text((relations or {}).get(p))) else "")
+            for p in ids]
     regions = []
     for face in faces:
         try:
@@ -90,20 +113,17 @@ def plan(entry, batch, names, size):
     origin = text(entry.get("origin") or batch.get("origin"))
     if event in (".", "..") or "/" in event:
         problems.append(f"event {event!r} cannot name a folder")
-    lines = [("Evento", event), ("Personas", ", ".join(people)), ("Lugar", place),
+    lines = [("Evento", event), ("Personas", ", ".join(dict.fromkeys(told))), ("Lugar", place),
              ("Fecha", date_words(date, bound)), ("Dorso", text(entry.get("back_text"))),
              ("Nota", text(entry.get("note"))), ("Origen", origin)]
     description = "\n".join(f"{label}: {value}" for label, value in lines if value)
-    doubt = "sin fecha" if not date else (
-        "fecha aproximada" if len(date) < 10 or bound in BOUND_WORDS else "")
-    keywords = [k for k in (*people, place, event, origin, doubt) if k]
+    keywords = tag_list(*people, place, event, origin, date_doubt(date, bound))
 
-    tags = {"EXIF:ImageDescription": description, "XMP-dc:Description": description,
-            "IPTC:Caption-Abstract": description, "XMP-dc:Subject": keywords,
-            "XMP-digiKam:TagsList": keywords, "IPTC:Keywords": keywords,
-            "XMP-iptcExt:PersonInImage": people, "XMP-iptcExt:Event": event,
-            "XMP-photoshop:Source": origin, "IPTC:Source": origin,
-            "XMP-iptcExt:LocationShown": [{"LocationName": place}] if place else ""}
+    tags = describe({
+        "XMP-iptcExt:PersonInImage": people, "XMP-iptcExt:Event": event,
+        "XMP-photoshop:Source": origin, "IPTC:Source": origin,
+        "XMP-iptcExt:LocationShown": [{"LocationName": place}] if place else ""},
+        description, keywords)
     if date:
         # EXIF has no partial dates, and the photo library sorts by it. XMP says only
         # what is known.

@@ -79,3 +79,14 @@ def test_plan_refuses_bad_facts(change):
                                               ("1968-03", "1968")])
 def test_folder_without_event(date, folder):
     assert archive.plan({"rotation": 0, "date": date}, {}, {}, (10, 10))[0] == Path(folder)
+
+
+def test_relation_is_told_and_slash_does_not_split_a_tag():
+    entry = {"rotation": 0, "people": ["a"], "place": "Río / Delta"}
+    _, tags, problems = archive.plan(entry, {"origin": "Caja/Prueba"}, {"a": "Ana"}, (10, 10),
+                                     {"a": "tía"})
+    assert not problems
+    assert "Personas: Ana (tía)\nLugar: Río / Delta" in tags["XMP-dc:Description"]
+    assert tags["XMP-photoshop:Source"] == "Caja/Prueba"
+    assert tags["XMP-iptcExt:PersonInImage"] == ["Ana"]
+    assert tags["XMP-digiKam:TagsList"] == ["Ana", "Río - Delta", "Caja - Prueba", "sin fecha"]

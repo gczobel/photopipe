@@ -27,9 +27,9 @@ function setFilter(id) {
 }
 
 function openFilters(anchor) {
-  openPopup(anchor, tr('Ver solo'), h('div', { cls: 'menu' }, [{ id: '', label: 'Todas' }, ...FILTERS].map(f =>
+  openPopup(anchor, tr('Ver solo'), h('div', { cls: 'menu filters' }, [{ id: '', label: 'Todas' }, ...FILTERS].map(f => [f.divider && h('hr'),
     h('button', { cls: f.id ? `k-${f.id}` : '', 'aria-pressed': String(ui.filter === f.id), onclick: () => { closePopup(); setFilter(f.id); } },
-      f.icon ? icon(f.icon) : h('i', {}), h('span', {}, tr(f.label)), h('small', {}, f.test ? PHOTOS.filter(f.test).length : PHOTOS.length)))),
+      f.icon ? icon(f.icon) : h('i', {}), h('span', {}, tr(f.label)), h('small', {}, f.test ? PHOTOS.filter(f.test).length : PHOTOS.length))])),
     h('button', { cls: 'toggle group-switch', role: 'switch', 'aria-checked': String(ui.groups), onclick: () => { closePopup(); setGroups(!ui.groups); } },
       h('i', {}), h('span', {}, tr('Agrupar por evento')), h('small', { cls: 'hint' }, tr('En «Por fecha»'))));
 }
